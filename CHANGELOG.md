@@ -2,6 +2,13 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions are 0.x until 1.0, and a minor version may break. Breaking means a change to the `delegate` or `usage` tool schemas, config `version: 1` and its keys, the lane keys in tier entries, or the CLI commands and flags.
 
+## [0.6.1] - 2026-11-30
+
+### Changed
+
+- `@agentclientprotocol/claude-agent-acp` 0.113.0 and `@agentclientprotocol/codex-acp` 2.12.1 (Codex 0.172.0); after upgrading, the first Claude or Codex task installs the new set.
+- `@agentclientprotocol/sdk` 2.12.0 and `@clack/prompts` 1.9.0.
+
 ## [0.6.0] - 2026-11-25
 
 ### Added
