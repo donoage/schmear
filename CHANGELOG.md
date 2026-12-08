@@ -2,6 +2,12 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions are 0.x until 1.0, and a minor version may break. Breaking means a change to the `delegate` or `usage` tool schemas, config `version: 1` and its keys, the lane keys in tier entries, or the CLI commands and flags.
 
+## [Unreleased]
+
+### Added
+
+- `schmear init` installs a `schmear` subagent in each host (Claude Code, Codex, Grok, Antigravity, OpenCode) whose only job is one `delegate` call, and `uninstall` removes it. The tool description, instructions and skill tell hosts to launch it, so delegated work runs in the background like the host's own subagents: the host keeps working, the result arrives on its own, and permission prompts still reach you.
+
 ## [0.7.0] - 2026-12-08
 
 ### Changed
