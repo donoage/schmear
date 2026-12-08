@@ -197,7 +197,14 @@ const skills = [
   join(home, ".gemini", "config", "skills"),
 ].map((dir) => join(dir, "schmear", "SKILL.md"));
 const skillText = readFileSync(new URL("../skills/schmear/SKILL.md", import.meta.url), "utf8");
-const files = [codexToml, grokToml, agyJson, configJson, claudeState, ...skills];
+const subagents = {
+  claude: join(home, ".claude", "agents", "schmear.md"),
+  codex: join(home, ".codex", "agents", "schmear.toml"),
+  grok: join(home, ".grok", "agents", "schmear.md"),
+  agy: join(home, ".gemini", "config", "agents", "schmear.md"),
+};
+const packaged = (file: string) => readFileSync(new URL(`../subagents/${file}`, import.meta.url), "utf8");
+const files = [codexToml, grokToml, agyJson, configJson, claudeState, ...skills, ...Object.values(subagents)];
 
 const SECRET = "sessionKey=sk-ant-sid01-synthetic-secret; other=1";
 const ORG_MEMBER = "22222222-2222-4222-8222-222222222222";
@@ -492,7 +499,7 @@ describe("init", () => {
       },
     });
     for (const host of ["Claude Code", "Codex", "Grok", "Antigravity"]) {
-      assert.match(out, new RegExp(`${host}\\s+registered · skill installed`));
+      assert.match(out, new RegExp(`${host}\\s+registered · skill installed · agent installed`));
     }
     assert.match(out, /Codex\n● default\s+free\n\s+All models\s+[█░]+\s+63%\s+30d/);
     assert.match(out, /Grok\n● default\n\s+All models\s+[█░]+\s+60%\s+7d/);
@@ -521,7 +528,7 @@ describe("init", () => {
       .filter((c) => c.bin === "claude" && (c.args[1] === "add-json" || c.args[1] === "remove"));
     assert.deepEqual(writes, []);
     for (const host of ["Claude Code", "Codex", "Grok", "Antigravity"]) {
-      assert.match(out, new RegExp(`${host}\\s+already registered · skill current`));
+      assert.match(out, new RegExp(`${host}\\s+already registered · skill current · agent current`));
     }
     assert.doesNotMatch(out, /updated/);
   });
@@ -530,8 +537,30 @@ describe("init", () => {
     for (const path of skills) assert.equal(readFileSync(path, "utf8"), skillText, path);
     writeFileSync(skills[1], "edited");
     const { out } = await runInit(true);
-    assert.match(out, /Codex\s+already registered · skill updated/);
+    assert.match(out, /Codex\s+already registered · skill updated · agent current/);
     assert.equal(readFileSync(skills[1], "utf8"), skillText);
+  });
+
+  it("installs each host's subagent definition, Antigravity's naming the registered command, and rewrites an edited copy", async () => {
+    assert.equal(readFileSync(subagents.claude, "utf8"), packaged("claude.md"));
+    assert.equal(readFileSync(subagents.grok, "utf8"), packaged("grok.md"));
+    assert.equal(statSync(subagents.claude).mode & 0o777, 0o644);
+    const codex = parse(readFileSync(subagents.codex, "utf8"));
+    assert.equal(codex.name, "schmear");
+    assert.match(
+      codex.developer_instructions as string,
+      /^Your only job: call the schmear MCP tool `delegate`/,
+    );
+    assert.equal(
+      readFileSync(subagents.agy, "utf8"),
+      packaged("agy.md")
+        .replace("{{command}}", JSON.stringify(process.execPath))
+        .replace("{{args}}", JSON.stringify(args)),
+    );
+    writeFileSync(subagents.codex, "edited");
+    const { out } = await runInit(true);
+    assert.match(out, /Codex\s+already registered · skill current · agent updated/);
+    assert.equal(readFileSync(subagents.codex, "utf8"), packaged("codex.toml"));
   });
 
   it("an edited entry is rewritten and reported updated", async () => {
@@ -2858,7 +2887,9 @@ describe("init", () => {
     const agyServers = json(agyJson).mcpServers;
     assert.equal(agyServers.schmear, undefined);
     assert.deepEqual(agyServers.kept, { command: "x" });
-    for (const path of [...skills, configJson, stateDir]) assert.equal(existsSync(path), false, path);
+    for (const path of [...skills, ...Object.values(subagents), configJson, stateDir]) {
+      assert.equal(existsSync(path), false, path);
+    }
 
     const again = await runUninstall(true);
     for (const host of ["Claude Code", "Codex", "Grok", "Antigravity"]) {
@@ -2915,7 +2946,12 @@ else process.exit(2);
         assert.deepEqual(json(opencodeJson), { mcp: { servers: { schmear: serve } } });
         assert.equal(json(configJson).agents["opencode@default"].consent, true);
         const text = readFileSync(opencodeJson, "utf8");
-        assert.match((await runInit(true)).out, /OpenCode\s+already registered/);
+        const subagent = join(home, ".config", "opencode", "agents", "schmear.md");
+        assert.equal(readFileSync(subagent, "utf8"), packaged("opencode.md"));
+        assert.match(
+          (await runInit(true)).out,
+          /OpenCode\s+already registered · skill current · agent current/,
+        );
         assert.equal(readFileSync(opencodeJson, "utf8"), text);
         assert.ok(existsSync(join(home, ".config", "opencode", "skills", "schmear", "SKILL.md")));
       });

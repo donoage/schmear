@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { mkdir, readFile, realpath, rm, stat, symlink } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, join, sep } from "node:path";
+import { dirname, extname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { parse as parseToml, stringify as stringifyToml } from "smol-toml";
@@ -89,6 +89,26 @@ const SKILL_DIRS: Record<AgentId, () => string> = {
   opencode: () => join(opencodeConfigDir(), "skills"),
 };
 const SKILL = new URL("../skills/schmear/SKILL.md", import.meta.url);
+
+// User-level subagent definitions; the packaged `subagents/<id><ext>` is each one's source.
+const AGENT_FILES: Record<AgentId, () => string> = {
+  claude: () => join(homedir(), ".claude", "agents", "schmear.md"),
+  codex: () => join(dirname(HOST_CONFIGS.codex()), "agents", "schmear.toml"),
+  grok: () => join(grokHome(), "agents", "schmear.md"),
+  agy: () => join(homedir(), ".gemini", "config", "agents", "schmear.md"),
+  opencode: () => join(opencodeConfigDir(), "agents", "schmear.md"),
+};
+
+/** A host's subagent definition; Antigravity's names the server command itself, so it carries `entry`. */
+async function subagentText(id: AgentId, entry: ServerCommand): Promise<string> {
+  const text = await readFile(
+    new URL(`../subagents/${id}${extname(AGENT_FILES[id]())}`, import.meta.url),
+    "utf8",
+  );
+  return text
+    .replace("{{command}}", JSON.stringify(entry.command))
+    .replace("{{args}}", JSON.stringify(entry.args));
+}
 
 // Where a subscription's browser sign-in is already open, so the user can switch accounts before linking.
 const SITES: Record<AgentId, string> = {
@@ -467,21 +487,11 @@ export async function init(
             (outcome) => ({ outcome }),
             (err: unknown) => ({ error: errorMessage(err) }),
           );
-          const path = join(SKILL_DIRS[id](), "schmear", "SKILL.md");
-          const installed = await readText(path).then(
-            async ({ text }) => {
-              if (text !== skill) {
-                await writeAtomic(path, skill, 0o644);
-              }
-              return {
-                skill: text === skill ? "skill current" : text === "" ? "skill installed" : "skill updated",
-              };
-            },
-            (err: unknown) => ({ error: errorMessage(err) }),
-          );
+          const installed = await install(join(SKILL_DIRS[id](), "schmear", "SKILL.md"), skill);
+          const agent = await subagentText(id, entry).then((text) => install(AGENT_FILES[id](), text));
           const listed = "outcome" in registered ? await run(bin, list[id]) : undefined;
           update(`Registering with hosts (${++doneCount}/${hosts.size}) · ${HOSTS[id]}`);
-          return { id, notes, registered, installed, listed };
+          return { id, notes, registered, installed, agent, listed };
         }),
       );
     },
@@ -489,7 +499,7 @@ export async function init(
   );
   const failed: string[] = [];
   const hostWidth = Math.max(...hostNames.map((name) => name.length));
-  for (const { id, notes, registered, installed, listed } of results) {
+  for (const { id, notes, registered, installed, agent, listed } of results) {
     const host = HOSTS[id];
     for (const note of notes) {
       io.log("warn", `${host}: ${note}`);
@@ -502,16 +512,23 @@ export async function init(
       failed.push(`${host} skill`);
       io.log("error", `${host}: skill not installed (${installed.error})`);
     }
+    if ("error" in agent) {
+      failed.push(`${host} subagent`);
+      io.log("error", `${host}: subagent not installed (${agent.error})`);
+    }
     if (listed && !(listed.ok && listed.output.includes("schmear"))) {
       io.log(
         "warn",
         `${host.padEnd(hostWidth)}  registered, but \`${id} ${list[id].join(" ")}\` does not list schmear yet:\n${listed.output}`,
       );
-    } else if ("outcome" in registered && "skill" in installed) {
+    } else if ("outcome" in registered && "status" in installed && "status" in agent) {
       const done = { added: "registered", updated: "updated", unchanged: "already registered" }[
         registered.outcome
       ];
-      io.log("ok", `${host.padEnd(hostWidth)}  ${done} ${paint(io.color, "dim", `· ${installed.skill}`)}`);
+      io.log(
+        "ok",
+        `${host.padEnd(hostWidth)}  ${done} ${paint(io.color, "dim", `· skill ${installed.status} · agent ${agent.status}`)}`,
+      );
     }
   }
   if (failed.length > 0) {
@@ -734,15 +751,16 @@ export async function quotaRows(
   return { agents, unused };
 }
 
-/** `uninstall [--yes]`: removes what init and credits wrote: each host's entry, the skills, config (with the Console sessions), state, the data directory's logins and adapter trees, and the API keys schmear stored. */
+/** `uninstall [--yes]`: removes what init and credits wrote: each host's entry, the skills and subagent definitions, config (with the Console sessions), state, the data directory's logins and adapter trees, and the API keys schmear stored. */
 export async function uninstall(opts: { yes: boolean }, io: InitIO, sys: Sys = SYS): Promise<void> {
   io.start(`schmear ${PACKAGE_VERSION} · uninstall`, "remove schmear from each host and delete local files");
   const ids = Object.keys(HOSTS) as AgentId[];
-  const dirs = [
+  const paths = [
     dirname(configPath()),
     stateDir(),
     dataDir(),
     ...ids.map((id) => join(SKILL_DIRS[id](), "schmear")),
+    ...ids.map((id) => AGENT_FILES[id]()),
   ];
   // A malformed config is deleted below all the same.
   const prior = await readConfig().catch(() => undefined);
@@ -753,7 +771,7 @@ export async function uninstall(opts: { yes: boolean }, io: InitIO, sys: Sys = S
   });
   if (!opts.yes) {
     const answer = await io.text("Type yes to remove schmear", {
-      detail: `Removes schmear from ${ids.map((id) => HOSTS[id]).join(", ")} and deletes:\n${dirs.map(tilde).join("\n")}${ownKeys.length > 0 ? `\nand the API keys schmear stored: ${ownKeys.join(", ")}` : ""}`,
+      detail: `Removes schmear from ${ids.map((id) => HOSTS[id]).join(", ")} and deletes:\n${paths.map(tilde).join("\n")}${ownKeys.length > 0 ? `\nand the API keys schmear stored: ${ownKeys.join(", ")}` : ""}`,
       placeholder: "no",
     });
     if (answer.toLowerCase() !== "yes") {
@@ -804,13 +822,13 @@ export async function uninstall(opts: { yes: boolean }, io: InitIO, sys: Sys = S
       );
     }
   }
-  for (const dir of dirs) {
-    const existed = await stat(dir).then(
+  for (const path of paths) {
+    const existed = await stat(path).then(
       () => true,
       () => false,
     );
-    await rm(dir, { recursive: true, force: true });
-    if (existed) io.log("ok", `Deleted ${paint(io.color, "dim", tilde(dir))}`);
+    await rm(path, { recursive: true, force: true });
+    if (existed) io.log("ok", `Deleted ${paint(io.color, "dim", tilde(path))}`);
   }
   for (const { id, home } of logins) {
     if (home.startsWith(`${dataDir()}${sep}`)) continue;
@@ -1657,6 +1675,17 @@ async function readText(path: string): Promise<{ text: string; mode?: number }> 
       return { text: "" };
     }
     throw err;
+  }
+}
+
+/** Writes `text` to `path` unless it already holds it; an error is returned, so one host's failure leaves the rest running. */
+async function install(path: string, text: string): Promise<{ status: string } | { error: string }> {
+  try {
+    const prior = (await readText(path)).text;
+    if (prior !== text) await writeAtomic(path, text, 0o644);
+    return { status: prior === text ? "current" : prior === "" ? "installed" : "updated" };
+  } catch (err) {
+    return { error: errorMessage(err) };
   }
 }
 
