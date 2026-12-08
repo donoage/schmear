@@ -7,6 +7,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readlinkSync,
   renameSync,
   rmSync,
   statSync,
@@ -1113,6 +1114,32 @@ describe("init", () => {
       assert.match(out, /Ready\./);
     } finally {
       clearCredits();
+    }
+  });
+
+  it("links each added Claude login's settings.json to the default login's, keeping one already there", async () => {
+    const before = readFileSync(configJson, "utf8");
+    const settings = join(home, ".claude", "settings.json");
+    const linked = join(home, "link-home");
+    const own = join(home, "own-home");
+    mkdirSync(dirname(settings), { recursive: true });
+    writeFileSync(settings, "{}");
+    mkdirSync(linked, { recursive: true });
+    mkdirSync(own, { recursive: true });
+    writeFileSync(join(own, "settings.json"), '{"own":true}');
+    setConfig((config) => {
+      const agents = config.agents as Record<string, unknown>;
+      const path = (agents["claude@default"] as { path: string }).path;
+      agents["claude@link"] = { consent: true, path, home: linked };
+      agents["claude@own"] = { consent: true, path, home: own };
+    });
+    try {
+      await runInit(true);
+      assert.equal(readlinkSync(join(linked, "settings.json")), settings);
+      assert.equal(readFileSync(join(own, "settings.json"), "utf8"), '{"own":true}');
+    } finally {
+      writeFileSync(configJson, before);
+      rmSync(settings);
     }
   });
 

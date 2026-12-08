@@ -183,6 +183,8 @@ After the subscription checklist, `schmear init` asks "Add another subscription?
 4. checks the new login and adds it, shown with the login's email (Claude only) and plan: `claude@work  work@example.com · Max 5x`.
 5. for a Claude Max or Antigravity account, asks for the account's API key and creates its [credit pool](#credit-pools); Enter at the key prompt skips it.
 
+Every `schmear init` links each added Claude login's `settings.json` to your default login's (`~/.claude/settings.json`), so permissions, modes and hooks you set there apply to every Claude worker; a login that already has its own `settings.json` keeps it. Claude Code saving settings from an added login can replace the link with a plain file, and the next `schmear init` leaves that file alone.
+
 A sign-in that does not finish, a login whose usage cannot be read, or a Claude login with the same email as one you already have is not added, and its directory is removed. Codex, Grok and Antigravity do not report an email, so schmear cannot tell when you signed in to the same one twice. The menu needs a terminal: piped input and `--yes` add nothing. On later runs the checklist lists every subscription by id; untick one to stop using it. To rename one, edit `~/.config/schmear/config.json`. `schmear uninstall` deletes the login directories.
 
 - schmear never switches your login. It starts each worker and each usage read for an added subscription with the variable set to its directory; your own CLI and the agent you type into stay on `@default`.

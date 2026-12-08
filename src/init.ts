@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, readFile, realpath, rm, stat } from "node:fs/promises";
+import { mkdir, readFile, realpath, rm, stat, symlink } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -387,6 +387,10 @@ export async function init(
     }
   }
 
+  for (const [id, e] of Object.entries(config.agents)) {
+    if (e.consent && e.home && parseInstance(id)?.agent === "claude") await linkClaudeSettings(e.home);
+  }
+
   const usesAcp = Object.entries(config.agents).some(
     ([id, e]) => e.consent && ["claude", "codex"].includes(parseInstance(id)?.agent ?? ""),
   );
@@ -597,6 +601,18 @@ export async function init(
   ].join("\n");
   io.panel?.("Next", nextBody);
   io.end("Done.");
+}
+
+/**
+ * Links an added Claude login's `settings.json` to the default login's, so every Claude worker runs under the same
+ * permissions and hooks. A file already there is the account's own and is kept.
+ */
+async function linkClaudeSettings(home: string): Promise<void> {
+  const target = join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude"), "settings.json");
+  if (!existsSync(target) || !existsSync(home)) return;
+  await symlink(target, join(home, "settings.json")).catch((err: NodeJS.ErrnoException) => {
+    if (err.code !== "EEXIST") throw err;
+  });
 }
 
 const TRAY_INSTALLER = fileURLToPath(new URL("../scripts/install-tray.sh", import.meta.url));

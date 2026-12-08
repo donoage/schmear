@@ -12,6 +12,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions are 0
 
 ### Added
 
+- `schmear init` links each added Claude login's `settings.json` to your default login's, so your permission mode and rules apply to every Claude worker.
 - `grantUsd` on a credit pool, the owner plan's monthly API credit; `billingAccount` on a `gemini-credits` pool is optional.
 
 ## [0.6.1] - 2026-11-30
