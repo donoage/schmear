@@ -212,7 +212,7 @@ export async function googleAccounts(
 
 function balance(credit: Credit): VendorBalance {
   if (credit.currency !== "USD") {
-    return { error: nonUsd(credit.currency) };
+    return { error: nonUsd(credit.currency), refused: true };
   }
   // The grant date tells the next monthly grant apart when its amounts read the same; one field only, so a field
   // missing from one read cannot read as a new grant.
@@ -275,18 +275,19 @@ export async function readGoogle(
     }
   }
   for (const [id, billing] of Object.entries(pools)) {
-    out[id] ??= {
-      error:
-        failures.length > 0
-          ? failures.join(" ")
-          : rejected.length > 0
-            ? new SessionExpired("google", rejected).message
-            : unapplied && !applied
-              ? UNAPPLIED
-              : entries.length === 0
-                ? NO_SESSION
-                : `no Google credit for billing account ${billing} in any Google session`,
-    };
+    out[id] ??=
+      failures.length > 0
+        ? { error: failures.join(" ") }
+        : rejected.length > 0
+          ? { error: new SessionExpired("google", rejected).message }
+          : unapplied && !applied
+            ? { error: UNAPPLIED, refused: true }
+            : {
+                error:
+                  entries.length === 0
+                    ? NO_SESSION
+                    : `no Google credit for billing account ${billing} in any Google session`,
+              };
   }
   return out;
 }

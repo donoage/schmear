@@ -70,7 +70,7 @@ export interface Pool {
   windows: Window[];
   name?: string; // a credit pool's org name or billing account
   // a credit pool's balance; expiring: what of `left` expires at the window's reset; grant, purchased: what is left of
-  // each; spentMonth: month-to-date spend
+  // each; spentMonth: month-to-date spend; estimated: no session read it, so it is the last read minus the ledger since
   usd?: {
     left: number;
     granted: number;
@@ -78,6 +78,7 @@ export interface Pool {
     grant?: number;
     purchased?: number;
     spentMonth?: number;
+    estimated?: true;
   };
 }
 
@@ -115,6 +116,7 @@ export interface CreditPoolConfig {
   taskCapUsd?: number;
   org?: string; // Claude: Console org uuid
   billingAccount?: string; // Google: the Cloud Billing account the credit is applied to
+  grantUsd?: number; // the owner plan's monthly API credit, the estimate's base when no session reads the pool
 }
 
 /** A way to spend a pool. */

@@ -161,7 +161,6 @@ const {
   setupCredits,
   uninstall,
 } = await import("../src/init.ts");
-const { pasteSteps } = await import("../src/browser-login.ts");
 const { PASTE } = await import("../src/console.ts");
 const { readCommand } = await import("../src/keystore.ts");
 const { stateDir } = await import("../src/state.ts");
@@ -395,38 +394,13 @@ const noKeyIn = (text: string, calls: { args: string[] }[] = []) => {
 };
 const runUninstall = (yes: boolean, answers: string[] = [], sys = keychain().sys) =>
   scripted(answers, (io) => uninstall({ yes }, io, sys));
-type Cookies = NonNullable<Parameters<typeof setupCredits>[5]>;
-/** A cookies module whose one Chrome profile holds the Console session SECRET; records each call. */
-function fakeCookies() {
-  const calls: string[] = [];
-  const jar = {
-    source: { browser: "chrome", profile: "Default" },
-    name: "Chrome · Default",
-    browser: "Chrome",
-    rows: [],
-    version: 0,
-  };
-  const cookies = {
-    findJars: async () => {
-      calls.push("findJars");
-      return { jars: [jar], searched: [jar.name], problems: [] };
-    },
-    browserKey: async () => assert.fail("no jar needs a key"),
-    jarCookie: () => {
-      calls.push("jarCookie");
-      return SECRET;
-    },
-  } as unknown as Cookies;
-  return { cookies, calls };
-}
 const runCredits = (
   answers: string[],
   fetchFn: typeof fetch = consoleFetch(),
   agents = adapters,
   account?: string,
-  cookies?: Cookies,
   sys = keychain().sys,
-) => scripted(answers, (io) => setupCredits(io, agents, keyFetch(fetchFn), account, sys, cookies));
+) => scripted(answers, (io) => setupCredits(io, agents, keyFetch(fetchFn), account, sys));
 const runLogin = (header: string, label = "default", fetchFn: typeof fetch = consoleFetch()) =>
   scripted([], (io) => loginConsole(io, header, label, fetchFn));
 const runGoogleLogin = (header: string, label: string, fetchFn: typeof fetch) =>
@@ -1019,83 +993,44 @@ describe("init", () => {
     assert.match(logout.stderr, /usage: schmear credits logout \[google\] <label>/);
   });
 
-  it("credits: needs a consented claude; with no Console session, paste writes nothing and never reads a browser", async () => {
+  /** A fetch for runs that must read no session: only keyFetch's key checks answer. */
+  const noFetch = (async (input: string | URL | Request) =>
+    assert.fail(`fetched ${String(input)}`)) as typeof fetch;
+  const MENU = "Add API credits for which account?";
+  const claudeKeyDetail =
+    "Create it at platform.claude.com/settings/keys in the Console org this plan's API credits are linked to (claude.ai Settings > Billing > API credits). Input is hidden. Enter alone skips.";
+
+  it("credits: needs no session; the menu offers each account with plan credits and no pool, API-only and Done", async () => {
     await runInit(true);
     const original = readFileSync(configJson, "utf8");
     setConfig((config) => {
       (config.agents as Record<string, { consent: boolean }>)["agy@default"].consent = false;
     });
-    const before = readFileSync(configJson, "utf8");
-    const fake = fakeCookies();
-    const { questions, out } = await runCredits(["paste"], consoleFetch(), adapters, undefined, fake.cookies);
-    assert.match(
-      questions[0] as string,
-      /^How should schmear get your Console session\? \(browser, paste\) \[paste\] /,
-    );
-    assert.ok(out.includes(pasteSteps("claude")));
-    assert.match(out, /Nothing to add\.$/);
-    assert.deepEqual(fake.calls, []);
-    assert.equal(readFileSync(configJson, "utf8"), before);
-    assert.equal(existsSync(sessionsJson), false);
-    setConfig((config) => {
-      const agents = config.agents as Record<string, { consent: boolean }>;
-      agents["claude@default"].consent = false;
-      agents["agy@default"].consent = false;
-    });
     try {
+      const before = readFileSync(configJson, "utf8");
+      const { questions, out } = await runCredits(["done"], noFetch);
+      assert.deepEqual(questions, [`${MENU} (claude@default, api-only, done) [claude@default] `]);
+      assert.match(out, /Ready\.$/);
+      assert.equal(readFileSync(configJson, "utf8"), before);
+      setConfig((config) => {
+        (config.agents as Record<string, { consent: boolean }>)["claude@default"].consent = false;
+      });
+      assert.deepEqual((await runCredits(["done"], noFetch)).questions, [`${MENU} (done) [done] `]);
       await assert.rejects(
-        runCredits([]),
+        runCredits([], noFetch, adapters, "default"),
         /^Error: Claude Code is not set up in schmear; run schmear init and tick a Claude account\.$/,
       );
-      const consented = readFileSync(configJson, "utf8");
       setConfig((config) => {
         for (const entry of Object.values(config.agents as Record<string, { consent: boolean }>))
           entry.consent = false;
       });
       await assert.rejects(runCredits([]), /^Error: No subscriptions set up yet; run schmear init first\.$/);
-      writeFileSync(configJson, consented);
-      setConfig((config) => {
-        const agents = config.agents as Record<string, unknown>;
-        agents["claude@k1c"] = {
-          ...(agents["claude@default"] as object),
-          consent: true,
-          home: join(home, "k1c"),
-        };
-      });
-      assert.match((await runCredits([])).out, /Nothing to add\.$/);
     } finally {
       writeFileSync(configJson, original);
     }
   });
 
-  it("credits: with no Console session, a browser import stores the session and continues to the orgs", async () => {
-    await runInit(true);
-    const before = readFileSync(configJson, "utf8");
-    setConfig((config) => {
-      (config.agents as Record<string, { consent: boolean }>)["agy@default"].consent = false;
-    });
-    const fake = fakeCookies();
-    try {
-      const { questions, out } = await runCredits(
-        ["browser", "done"],
-        consoleFetch(),
-        adapters,
-        undefined,
-        fake.cookies,
-      );
-      assert.deepEqual(fake.calls, ["findJars", "jarCookie"]);
-      assert.match(out, /Saved Console session default from Chrome · Default/);
-      assert.ok(out.includes(orgRow("Synthetic Member Org", ORG_MEMBER, "no pool")), out);
-      assert.match(questions[1] as string, /^Spend an org's API credit\?/);
-      assert.equal(json(sessionsJson).default.cookie, SECRET);
-      assert.doesNotMatch(out + questions.join(""), /sk-ant-sid01/);
-    } finally {
-      clearCredits();
-      writeFileSync(configJson, before);
-    }
-  });
-
-  it("credits: one pool per org, the typed yes gates the write, prior pools stay and the 0.4 entries go", async () => {
+  it("credits: a Max account's pool takes its org from the key and its plan's grant; the typed yes gates the write; prior pools stay and the 0.4 entries go", async () => {
     await runInit(true);
     const kept = { org: ORG_OWNER, keyCommand: ["pass", "owner"], overageOff: true };
     setConfig((config) => {
@@ -1107,88 +1042,74 @@ describe("init", () => {
         overageOff: true,
         "claude-credits@kept": kept,
       };
+      (config.agents as Record<string, { consent: boolean }>)["agy@default"].consent = false;
     });
-    await runLogin(SECRET, "main");
     try {
       const refused = keychain();
       const declined = await runCredits(
-        ["claude", ORG_MEMBER, "", MEMBER_KEY, "no", "done", "done"],
-        consoleFetch(),
+        ["claude@default", MEMBER_KEY, "no", "done"],
+        noFetch,
         adapters,
-        undefined,
         undefined,
         refused.sys,
       );
-      assert.match(declined.out, /Not confirmed; no pool written for Synthetic Member Org/);
+      assert.match(declined.out, /Not confirmed; no pool written for claude@default/);
       assert.equal(json(configJson).credits.grantUsd, 100);
       assert.deepEqual(refused.items, {});
       assert.ok(!refused.calls.some((c) => c.args[0] === "-i"));
 
-      await assert.rejects(
-        runCredits(["claude", ORG_MEMBER, "api-only", "Bad Name"]),
-        /invalid answer to: Pool name/,
-      );
-      await assert.rejects(runCredits(["claude", ORG_MEMBER, "api-only", "kept"]), /already exists/);
       const junk = "ghp_synthetic-clipboard-secret";
       const checks: string[] = [];
-      const shape = await scripted(
-        ["claude", ORG_MEMBER, "api-only", "main", junk, "", "done", "done"],
-        (io) => setupCredits(io, adapters, keyFetch(consoleFetch(), checks), undefined, keychain().sys),
+      const shape = await scripted(["claude@default", junk, "", "done"], (io) =>
+        setupCredits(io, adapters, keyFetch(noFetch, checks), undefined, keychain().sys),
       );
-      assert.equal(
-        shape.questions.filter((q) => q.startsWith("Paste Synthetic Member Org's API key")).length,
-        2,
-      );
+      assert.equal(shape.questions.filter((q) => q.startsWith("Paste claude@default's API key")).length, 2);
       assert.match(
         shape.out,
         /That is not an Anthropic API key \(sk-ant-…, not a session cookie or login token\); copy the key itself\./,
       );
-      assert.match(shape.out, /No key; no pool written for Synthetic Member Org\./);
+      assert.match(shape.out, /No key; no pool written for claude@default\./);
       assert.ok(!shape.out.includes(junk));
       assert.deepEqual(checks, []);
 
       const store = keychain();
       const urls: string[] = [];
-      const { questions, out } = await scripted(
-        ["claude", ORG_MEMBER, "api-only", "main", MEMBER_KEY, "yes", "done"],
-        (io) => setupCredits(io, adapters, keyFetch(consoleFetch(), urls), undefined, store.sys),
+      const { questions, out } = await scripted(["claude@default", MEMBER_KEY, "yes", "done"], (io) =>
+        setupCredits(io, adapters, keyFetch(noFetch, urls), undefined, store.sys),
       );
-      assert.match(
-        questions.join("\n"),
-        /Paste Synthetic Member Org's API key\nCreate it at platform\.claude\.com\/settings\/keys with Synthetic Member Org selected\. Input is hidden\. Enter alone skips this pool\./,
+      assert.equal(questions[1], `Paste claude@default's API key\n${claudeKeyDetail} `);
+      assert.ok(
+        out.includes(
+          "Checking the key…\nThe key works\nStoring the key…\nStored the key in your login Keychain as schmear-anthropic-default\n✓ Added claude-credits@default. It runs under claude@default (",
+        ),
+        out,
       );
       assert.ok(
         out.includes(
-          "Checking the key…\nThe key works\nStoring the key…\nStored the key in your login Keychain as schmear-anthropic-main\n✓ Added claude-credits@main.",
+          "Its balance is estimated from the $100 monthly grant until a session reads it (optional: schmear credits login claude).",
         ),
         out,
       );
       assert.deepEqual(urls, ["https://api.anthropic.com/v1/models?limit=1"]);
-      assert.deepEqual(store.items, { "schmear-anthropic-main": MEMBER_KEY });
-      assert.deepEqual(
-        store.calls.filter((c) => c.input !== undefined),
-        [
-          {
-            file: "/usr/bin/security",
-            args: ["-i"],
-            input: `add-generic-password -U -s schmear-anthropic-main -a schmear -w ${MEMBER_KEY}\n`,
-          },
-        ],
-      );
+      assert.deepEqual(store.items, { "schmear-anthropic-default": MEMBER_KEY });
       noKeyIn(out + questions.join("\n") + readFileSync(configJson, "utf8"), store.calls);
-      assert.ok(out.includes(orgRow("Synthetic Owner Org", ORG_OWNER, "spent by claude-credits@kept")), out);
-      assert.ok(out.includes(orgRow("Synthetic Member Org", ORG_MEMBER, "no pool")), out);
-      assert.match(questions.join("\n"), /Type yes to confirm auto-reload is off/);
-      assert.match(questions.join("\n"), /whole credit balance, purchased credits included, down to 2%/);
+      const text = questions.join("\n");
+      assert.match(text, /Type yes to confirm auto-reload is off/);
+      assert.match(text, /whole credit balance, purchased credits included, down to 2%/);
       assert.match(
-        questions.join("\n"),
-        /checks auto-reload on every balance read and skips the org while it is on; keep it off at platform\.claude\.com\/settings\/billing/,
+        text,
+        /schmear can check auto-reload only while a Console session reads the org; keep it off at platform\.claude\.com\/settings\/billing/,
       );
       assert.deepEqual(json(configJson).credits, {
         "claude-credits@kept": kept,
-        "claude-credits@main": { org: ORG_MEMBER, keyCommand: MAIN_KEY, overageOff: true },
+        "claude-credits@default": {
+          org: ORG_MEMBER,
+          keyCommand: keyRead("schmear-anthropic-default"),
+          overageOff: true,
+          grantUsd: 100,
+        },
       });
-      assert.doesNotMatch(out + questions.join(""), /sk-ant-sid01/);
+      assert.equal(questions.at(-1), `${MENU} (api-only, done) [done] `);
       assert.match(out, /Ready\./);
     } finally {
       clearCredits();
@@ -1206,10 +1127,8 @@ describe("init", () => {
           path: (agents["claude@default"] as { path: string }).path,
           home: join(home, "k1c-home"),
         };
-        // Claude alone: with Antigravity consented too the wizard opens on the vendor menu.
         (agents["agy@default"] as { consent: boolean }).consent = false;
       });
-      await runLogin(SECRET, "main");
       try {
         await body();
       } finally {
@@ -1222,83 +1141,88 @@ describe("init", () => {
       claude: { ...adapters.claude, find: async () => ({ version: "2.1.330", plan }) },
     });
 
-    it("gives two Max accounts a pool each over two passes, offering neither the owned org nor an owner twice", async () => {
+    it("gives two Max accounts a pool each, offering an owner only while it has none", async () => {
       await runInit(true);
       await withK1c(async () => {
-        const first = await runCredits([ORG_MEMBER, "claude@k1c", MEMBER_KEY, "yes", "done"]);
-        assert.match(
-          first.questions[0] as string,
-          new RegExp(`^Spend an org's API credit\\? \\(${ORG_MEMBER}, ${ORG_OWNER}, done\\)`),
+        const { questions, out } = await runCredits(
+          ["claude@k1c", MEMBER_KEY, "yes", "claude@default", OWNER_KEY, "yes", "done"],
+          noFetch,
         );
+        assert.equal(questions[0], `${MENU} (claude@default, claude@k1c, api-only, done) [claude@default] `);
+        assert.equal(questions[3], `${MENU} (claude@default, api-only, done) [claude@default] `);
+        assert.equal(questions[6], `${MENU} (api-only, done) [done] `);
+        assert.match(out, /Stored the key in your login Keychain as schmear-anthropic-k1c/);
         assert.match(
-          first.questions[1] as string,
-          /^Which account should spend it\? Its tasks run under that account's CLI login\. \(claude@default, claude@k1c, api-only\)/,
-        );
-        assert.match(first.out, /Stored the key in your login Keychain as schmear-anthropic-k1c/);
-        assert.match(
-          first.out,
+          out,
           /Added claude-credits@k1c\. It runs under claude@k1c \(that login's CLI, settings and MCP servers\) and bills only this org's API key\. Edit "credits" in .* to cap a task with taskCapUsd\./,
         );
-
-        const second = await runCredits([ORG_OWNER, "", OWNER_KEY, "yes"]);
-        assert.match(
-          second.questions[0] as string,
-          new RegExp(`^Spend an org's API credit\\? \\(${ORG_OWNER}, done\\)`),
-        );
-        assert.match(
-          second.questions[1] as string,
-          /^Which account should spend it\? Its tasks run under that account's CLI login\. \(claude@default, api-only\)/,
-        );
+        const pool = (org: string, name: string) => ({
+          org,
+          keyCommand: keyOf(name),
+          overageOff: true,
+          grantUsd: 100,
+        });
         assert.deepEqual(json(configJson).credits, {
-          "claude-credits@k1c": { org: ORG_MEMBER, keyCommand: keyOf("k1c"), overageOff: true },
-          "claude-credits@default": { org: ORG_OWNER, keyCommand: keyOf("default"), overageOff: true },
+          "claude-credits@k1c": pool(ORG_MEMBER, "k1c"),
+          "claude-credits@default": pool(ORG_OWNER, "default"),
         });
       });
     });
 
-    it("API-only takes a free name and refuses a consented account's name", async () => {
+    it("API-only takes a free name, refuses an account's name, and routes once a session reads its org", async () => {
       await runInit(true);
       await withK1c(async () => {
         await assert.rejects(
-          runCredits([ORG_MEMBER, "api-only", "k1c"]),
+          runCredits(["api-only", "k1c"], noFetch),
           /that name belongs to claude@k1c; pick it above/,
         );
-        const { out } = await runCredits([ORG_MEMBER, "api-only", "side", MEMBER_KEY, "yes", "done"]);
+        await assert.rejects(runCredits(["api-only", "Bad Name"], noFetch), /invalid answer to: Pool name/);
+        const { questions, out } = await runCredits(["api-only", "side", MEMBER_KEY, "yes", "done"], noFetch);
+        assert.match(
+          questions[2] as string,
+          /^Paste claude@side's API key\nCreate it at platform\.claude\.com\/settings\/keys in the Console org to spend\./,
+        );
         assert.match(out, /Added claude-credits@side\. It runs under claude@default \(/);
+        assert.match(out, /It routes once a Console session reads its org: schmear credits login claude\./);
         assert.deepEqual(json(configJson).credits, {
           "claude-credits@side": { org: ORG_MEMBER, keyCommand: keyOf("side"), overageOff: true },
         });
-      });
-    });
+        await assert.rejects(runCredits(["api-only", "side"], noFetch), /claude-credits@side already exists/);
 
-    it("API-only refuses the name of an account not offered above without pointing there", async () => {
-      await runInit(true);
-      await withK1c(async () => {
-        await runCredits([ORG_MEMBER, "claude@k1c", MEMBER_KEY, "yes", "done"]);
+        await runCredits(["claude@k1c", OWNER_KEY, "yes", "done"], noFetch);
         await assert.rejects(
-          runCredits([ORG_OWNER, "api-only", "k1c"]),
+          runCredits(["api-only", "k1c"], noFetch),
           /that name belongs to claude@k1c; pick another name/,
         );
       });
     });
 
+    it("with a stored session, a new pool says nothing about estimating", async () => {
+      await runInit(true);
+      await withK1c(async () => {
+        await runLogin(SECRET, "main");
+        const { out } = await runCredits(["claude@k1c", MEMBER_KEY, "yes", "done"], noFetch);
+        assert.match(out, /Added claude-credits@k1c\./);
+        assert.doesNotMatch(out, /estimated|routes once/);
+      });
+    });
+
     const withKeychain = (answers: string[], items: Record<string, string> = {}) => {
       const store = keychain(items);
-      return runCredits(answers, consoleFetch(), adapters, undefined, undefined, store.sys).then((r) => {
+      return runCredits(answers, noFetch, adapters, undefined, store.sys).then((r) => {
         noKeyIn(r.out + r.questions.join("\n") + readFileSync(configJson, "utf8"), store.calls);
         return { ...r, ...store };
       });
     };
     const reuseQuestion =
-      "A key for claude-credits@main is already in your login Keychain. (use, replace) [use] ";
+      "A key for claude-credits@default is already in your login Keychain. (use, replace) [use] ";
 
-    it("key entry: a wrong-org key and a rejected key are refused and asked again; Enter alone skips the pool", async () => {
+    it("key entry: a key of an org another pool spends and a rejected key are refused and asked again; Enter alone skips the pool", async () => {
       await runInit(true);
       await withK1c(async () => {
+        await runCredits(["claude@k1c", OWNER_KEY, "yes", "done"], noFetch);
         const { out, questions, calls } = await withKeychain([
-          ORG_MEMBER,
-          "api-only",
-          "main",
+          "claude@default",
           OWNER_KEY,
           REVOKED_KEY,
           "",
@@ -1306,7 +1230,7 @@ describe("init", () => {
         ]);
         assert.ok(
           out.includes(
-            `Checking the key…\nThe key was not accepted\n! This key belongs to another organization (${ORG_OWNER}), not Synthetic Member Org (${ORG_MEMBER}). In the Console, switch to Synthetic Member Org, create a key there and paste that one.\n`,
+            `Checking the key…\nThe key was not accepted\n! This key's org ${ORG_OWNER} is spent by claude-credits@k1c already.\n`,
           ),
           out,
         );
@@ -1315,181 +1239,104 @@ describe("init", () => {
             "! Anthropic rejected this key (HTTP 401): it is mistyped, revoked or expired. Copy a key from platform.claude.com/settings/keys.\n",
           ),
         );
-        assert.match(out, /! No key; no pool written for Synthetic Member Org\./);
-        assert.equal(questions.filter((q) => q.startsWith("Paste Synthetic Member Org's API key")).length, 3);
+        assert.match(out, /! No key; no pool written for claude@default\./);
+        assert.equal(questions.filter((q) => q.startsWith("Paste claude@default's API key")).length, 3);
         assert.doesNotMatch(questions.join("\n"), /Type yes/);
         assert.deepEqual(
           calls.map((c) => c.args[0]),
           ["find-generic-password"],
         );
-        assert.equal(json(configJson).credits, undefined);
+        assert.deepEqual(Object.keys(json(configJson).credits), ["claude-credits@k1c"]);
       });
     });
 
     it("key entry: a working stored key is offered; use asks no paste and stores nothing, replace stores the new key", async () => {
       await runInit(true);
       await withK1c(async () => {
-        const used = await withKeychain([ORG_MEMBER, "api-only", "main", "", "yes", "done"], {
-          "schmear-anthropic-main": MEMBER_KEY,
+        const used = await withKeychain(["claude@default", "", "yes", "done"], {
+          "schmear-anthropic-default": MEMBER_KEY,
         });
         assert.ok(used.out.includes("Checking the stored key…\nThe stored key works\n"));
-        assert.equal(used.questions[3], reuseQuestion);
+        assert.equal(used.questions[1], reuseQuestion);
         assert.doesNotMatch(used.questions.join("\n") + used.out, /Paste|Storing the key/);
         assert.ok(!used.calls.some((c) => c.args[0] === "-i"));
-        assert.deepEqual(json(configJson).credits["claude-credits@main"].keyCommand, MAIN_KEY);
+        assert.deepEqual(json(configJson).credits["claude-credits@default"], {
+          org: ORG_MEMBER,
+          keyCommand: keyOf("default"),
+          overageOff: true,
+          grantUsd: 100,
+        });
 
         clearCredits();
-        await runLogin(SECRET, "main");
-        const replaced = await withKeychain(
-          [ORG_MEMBER, "api-only", "main", "replace", MEMBER_KEY_2, "yes", "done"],
-          { "schmear-anthropic-main": MEMBER_KEY },
-        );
-        assert.match(replaced.questions[4] as string, /^Paste Synthetic Member Org's API key/);
-        assert.deepEqual(replaced.items, { "schmear-anthropic-main": MEMBER_KEY_2 });
-        assert.deepEqual(json(configJson).credits["claude-credits@main"].keyCommand, MAIN_KEY);
+        const replaced = await withKeychain(["claude@default", "replace", OWNER_KEY, "yes", "done"], {
+          "schmear-anthropic-default": MEMBER_KEY,
+        });
+        assert.match(replaced.questions[2] as string, /^Paste claude@default's API key/);
+        assert.deepEqual(replaced.items, { "schmear-anthropic-default": OWNER_KEY });
+        assert.equal(json(configJson).credits["claude-credits@default"].org, ORG_OWNER);
       });
     });
 
     it("key entry: a stored key that no longer works says why and asks for a new one", async () => {
       await runInit(true);
       await withK1c(async () => {
-        const { out, questions, items } = await withKeychain(
-          [ORG_MEMBER, "api-only", "main", MEMBER_KEY, "yes", "done"],
-          { "schmear-anthropic-main": REVOKED_KEY },
-        );
+        const { out, questions, items } = await withKeychain(["claude@default", MEMBER_KEY, "yes", "done"], {
+          "schmear-anthropic-default": REVOKED_KEY,
+        });
         assert.ok(
           out.includes(
             "Checking the stored key…\nThe stored key does not work\n! Anthropic rejected this key (HTTP 401): it is mistyped, revoked or expired. Copy a key from platform.claude.com/settings/keys. Paste a new one.\n",
           ),
         );
         assert.ok(!questions.includes(reuseQuestion));
-        assert.deepEqual(items, { "schmear-anthropic-main": MEMBER_KEY });
+        assert.deepEqual(items, { "schmear-anthropic-default": MEMBER_KEY });
       });
     });
 
-    it("with two sessions each org names the session that read it; with one session it does not", async () => {
+    it("credits <account> asks only for the key and the yes, and refuses an account it cannot set up", async () => {
       await runInit(true);
       await withK1c(async () => {
-        const one = await runCredits(["done"]);
-        assert.doesNotMatch(one.out + one.questions.join(""), /session main/);
-
-        await runLogin("sessionKey=second", "side");
-        const { out, questions } = await runCredits(["done"]);
-        assert.ok(out.includes(orgRow("Synthetic Member Org · session main", ORG_MEMBER, "no pool")), out);
-        assert.ok(out.includes(orgRow("Synthetic Owner Org · session main", ORG_OWNER, "no pool")), out);
-        assert.match(questions[0] as string, /^Spend an org's API credit\?/);
-        const labels: string[] = [];
-        await scripted(["done"], (io) =>
-          setupCredits(
-            {
-              ...io,
-              select: (m, o, i) => {
-                labels.push(...o.map((x) => x.label));
-                return io.select(m, o, i);
-              },
-            },
-            adapters,
-            consoleFetch(),
-            undefined,
-            keychain().sys,
-          ),
-        );
-        assert.deepEqual(labels.slice(0, 2), [
-          "Synthetic Member Org (session main)",
-          "Synthetic Owner Org (session main)",
-        ]);
-      });
-    });
-
-    it("refuses an org with auto-reload on, showing why in its row", async () => {
-      await runInit(true);
-      await withK1c(async () => {
-        const plain = consoleFetch();
-        const reloading = (async (input: string | URL | Request, init?: RequestInit) => {
-          const res = await plain(input, init);
-          if (!String(input).endsWith(`${ORG_MEMBER}/prepaid/credits`)) return res;
-          return new Response(
-            JSON.stringify({ ...(await res.json()), auto_reload_settings: { enabled: true } }),
-          );
-        }) as typeof fetch;
-        const { questions, out } = await runCredits(["done"], reloading);
-        assert.ok(
-          out.includes(
-            `! Synthetic Member Org  ${ORG_MEMBER}  Console org Synthetic Member Org has auto-reload on; turn it off at platform.claude.com/settings/billing, or Anthropic charges your card past the balance`,
-          ),
-          out,
-        );
-        assert.match(questions[0] as string, new RegExp(`\\(${ORG_OWNER}, done\\) \\[${ORG_OWNER}\\] $`));
-      });
-    });
-
-    it("the org prompt defaults to the first open org, not Done", async () => {
-      await runInit(true);
-      await withK1c(async () => {
-        const { questions } = await runCredits(["done"]);
-        assert.match(
-          questions[0] as string,
-          new RegExp(`\\(${ORG_MEMBER}, ${ORG_OWNER}, done\\) \\[${ORG_MEMBER}\\] $`),
-        );
-      });
-    });
-
-    it("credits <account> skips the owner select and ends after its pool", async () => {
-      await runInit(true);
-      await withK1c(async () => {
-        const { questions, out } = await runCredits(
-          [ORG_MEMBER, MEMBER_KEY, "yes"],
-          consoleFetch(),
-          adapters,
-          "k1c",
-        );
-        assert.equal(questions.length, 3);
-        assert.doesNotMatch(questions.join("\n"), /Which account owns/);
+        const { questions, out } = await runCredits([MEMBER_KEY, "yes"], noFetch, adapters, "k1c");
+        assert.equal(questions.length, 2);
         assert.match(out, /Stored the key in your login Keychain as schmear-anthropic-k1c/);
         assert.deepEqual(Object.keys(json(configJson).credits), ["claude-credits@k1c"]);
 
         await assert.rejects(
-          runCredits([], consoleFetch(), adapters, "k1c"),
+          runCredits([], noFetch, adapters, "k1c"),
           /claude@k1c owns claude-credits@k1c already/,
         );
         await assert.rejects(
-          runCredits([], consoleFetch(), adapters, "nope"),
+          runCredits([], noFetch, adapters, "nope"),
           /claude@nope is not a consented account/,
         );
         await assert.rejects(
-          runCredits([], consoleFetch(), plans("pro"), "default"),
+          runCredits([], noFetch, plans("pro"), "default"),
           /claude@default's plan includes no API credits/,
         );
         await assert.rejects(
-          runCredits([], consoleFetch(), adapters, "claude@nope"),
+          runCredits([], noFetch, adapters, "claude@nope"),
           /claude@nope is not a consented account/,
         );
         await assert.rejects(
-          runCredits([], consoleFetch(), adapters, "codex@k1c"),
+          runCredits([], noFetch, adapters, "codex@k1c"),
           /schmear credits takes claude@<name> or agy@<name>/,
         );
-      });
-    });
-
-    it("reports an unreadable plan apart from a plan without credits", async () => {
-      await runInit(true);
-      await withK1c(async () => {
         const unreadable = {
           ...adapters,
           claude: { ...adapters.claude, find: async () => ({ version: "2.1.330" }) },
         };
         await assert.rejects(
-          runCredits([], consoleFetch(), unreadable, "default"),
+          runCredits([], noFetch, unreadable, "default"),
           /could not read claude@default's plan; check `claude auth status`/,
         );
       });
     });
 
-    it("shows Max plan ids by name in the owner select", async () => {
+    it("shows Max plan ids by name in the menu", async () => {
       await runInit(true);
       await withK1c(async () => {
         const labels: string[] = [];
-        await scripted([ORG_MEMBER, "claude@k1c", MEMBER_KEY, "yes", "done"], (io) =>
+        await scripted(["done"], (io) =>
           setupCredits(
             {
               ...io,
@@ -1499,12 +1346,17 @@ describe("init", () => {
               },
             },
             adapters,
-            keyFetch(consoleFetch()),
+            keyFetch(noFetch),
             undefined,
             keychain().sys,
           ),
         );
-        assert.ok(labels.includes("claude@default · Max 5x · $100 / month"), labels.join("\n"));
+        assert.deepEqual(labels, [
+          "claude@default · Max 5x · $100 / month",
+          "claude@k1c · Max 5x · $100 / month",
+          "API-only Claude org (name it)",
+          "Done",
+        ]);
       });
     });
   });
@@ -1571,53 +1423,47 @@ describe("init", () => {
       }
     });
 
-    it("runs the credits wizard inline on now without a second start/end", async () => {
+    it("runs the credits wizard inline on now without a second start/end, reading no session", async () => {
       let starts = 0;
       let ends = 0;
-      const calls: string[] = [];
-      await runLogin(SECRET, "main");
-      try {
-        const { out } = await scripted(["", "now", "done"], (io) =>
-          init(
-            { yes: false, cliPath },
-            {
-              ...io,
-              start: (title, subtitle) => {
-                starts++;
-                io.start(title, subtitle);
-              },
-              end: (text) => {
-                ends++;
-                io.end(text);
-              },
+      const { questions, out } = await scripted(["", "now", "done"], (io) =>
+        init(
+          { yes: false, cliPath },
+          {
+            ...io,
+            start: (title, subtitle) => {
+              starts++;
+              io.start(title, subtitle);
             },
-            adapters,
-            countInstall,
-            consoleFetch(200, calls),
-          ),
-        );
-        assert.equal(starts, 1);
-        assert.equal(ends, 1);
-        assert.ok(calls.length > 0);
-        assert.match(out, /Synthetic Member Org/);
-        assert.match(out, /Done\./);
-      } finally {
-        clearCredits();
-      }
+            end: (text) => {
+              ends++;
+              io.end(text);
+            },
+          },
+          adapters,
+          countInstall,
+          noFetch,
+          keychain().sys,
+        ),
+      );
+      assert.equal(starts, 1);
+      assert.equal(ends, 1);
+      assert.match(questions[2] as string, /^Add API credits for which account\? \(claude@default, /);
+      assert.match(out, /Done\./);
     });
 
     it("logs a wizard error as warn and finishes init", async () => {
-      await runLogin(SECRET, "main");
-      try {
-        const { out } = await runInit(false, ["", "now"], cliPath, adapters, countInstall, consoleFetch(401));
-        assert.match(
-          out,
-          /! Console session main expired\. Sign in at platform\.claude\.com, then run: schmear credits login claude --label main/,
-        );
-        assert.match(out, /Done\./);
-      } finally {
-        clearCredits();
-      }
+      const locked: Sys = {
+        ...keychain().sys,
+        run: async () => {
+          throw new Error("keychain locked");
+        },
+      };
+      const { out } = await scripted(["", "now", "claude@default"], (io) =>
+        init({ yes: false, cliPath }, io, adapters, countInstall, noFetch, locked),
+      );
+      assert.match(out, /! keychain locked/);
+      assert.match(out, /Done\./);
     });
 
     describe("ChatGPT and Google rows", () => {
@@ -1969,7 +1815,7 @@ describe("init", () => {
         return both(input, init);
       }) as typeof fetch;
       const lost = (id: string, owner: string) =>
-        `! ${id} read ${owner} only through this session; it is skipped until you run: schmear credits login claude`;
+        `! ${id} read ${owner} only through this session; its balance is estimated, or it is skipped with no plan grant or earlier read, until you run: schmear credits login claude`;
       try {
         const first = await scripted([], (io) => logoutConsole(io, "a", "claude", fetchFn));
         assert.ok(
@@ -2070,47 +1916,132 @@ describe("init", () => {
       assert.equal(existsSync(googleSessionsJson), false);
     });
 
-    it("with Claude and Antigravity consented the menu shows with or without sessions, preselecting the first vendor with no pool", async () => {
+    it("with Claude and Antigravity consented the menu lists both, preselecting the first account with no pool", async () => {
       await runInit(true);
       await withAgy(async () => {
-        const menu = async () => (await runCredits(["done"])).questions[0] as string;
-        const opens = (initial: string) =>
-          new RegExp(`^What do you want to add\\? \\(claude, google, done\\) \\[${initial}\\] $`);
-        assert.match(await menu(), opens("claude"));
-        await runLogin(SECRET, "main");
-        assert.match(await menu(), opens("claude"));
+        const menu = async () => (await runCredits(["done"], noFetch)).questions[0] as string;
+        const opens = (offered: string, initial: string) =>
+          `Add API credits for which account? (${offered}api-only, done) [${initial}] `;
+        assert.equal(await menu(), opens("claude@default, agy@default, ", "claude@default"));
         const pool = { keyCommand: MAIN_KEY, overageOff: true };
         setConfig((config) => {
           config.credits = { "claude-credits@default": { ...pool, org: ORG_MEMBER } };
         });
-        assert.match(await menu(), opens("google"));
+        assert.equal(await menu(), opens("agy@default, ", "agy@default"));
         setConfig((config) => {
           config.credits = {
             "claude-credits@default": { ...pool, org: ORG_MEMBER },
-            "gemini-credits@default": { ...pool, billingAccount: BILLING },
+            "gemini-credits@default": pool,
           };
         });
-        assert.match(await menu(), opens("done"));
+        assert.equal(await menu(), opens("", "done"));
       });
     });
 
-    it("credits agy@<n> with no Google session asks import-or-paste; paste ends with nothing to add", async () => {
+    it("credits agy@<n> with no Google session: plan, key and a typed yes write a pool with the plan's grant and no billing account", async () => {
       await runInit(true);
       await withAgy(async () => {
-        const { questions, out } = await runCredits(["paste"], consoleFetch(), adapters, "agy@default");
-        assert.match(questions[0] as string, /^How should schmear get your Google session\?/);
-        assert.ok(out.includes(pasteSteps("google")));
-        assert.match(out, /Nothing to add\.$/);
-        assert.doesNotMatch(out, /No Google credit is applied/);
+        const skipped = await runCredits(["skip"], noFetch, adapters, "agy@default");
+        assert.deepEqual(skipped.questions, [
+          "Which Google AI plan does agy@default have? (pro, ultra-5x, ultra-20x, skip) [skip] ",
+        ]);
+        assert.match(skipped.out, /No plan; no pool written for agy@default\./);
+        const declined = await runCredits(["pro", GEMINI_KEY, "no"], noFetch, adapters, "agy@default");
+        assert.match(declined.out, /Not confirmed; no pool written for agy@default/);
+        assert.equal(json(configJson).credits, undefined);
+
+        const store = keychain();
+        const { questions, out } = await runCredits(
+          ["ultra-5x", GEMINI_KEY, "yes"],
+          noFetch,
+          adapters,
+          "agy@default",
+          store.sys,
+        );
+        assert.equal(
+          questions[1],
+          "Paste agy@default's API key\nCreate it at aistudio.google.com/apikey in a project billed to the billing account your Developer Program credit is applied to (me.developers.google.com/benefits). Input is hidden. Enter alone skips. ",
+        );
+        const text = questions.join("\n");
+        assert.match(text, /it cannot see your AI Studio prepaid balance/);
+        assert.match(
+          text,
+          /confirm this key's project bills to the billing account your credit is applied to\. Credit runs do not load your Antigravity settings/,
+        );
+        assert.deepEqual(store.items, { "schmear-gemini-default": GEMINI_KEY });
+        noKeyIn(out + text + readFileSync(configJson, "utf8"), store.calls);
+        assert.deepEqual(json(configJson).credits, {
+          "gemini-credits@default": { keyCommand: agyKey, overageOff: true, grantUsd: 40 },
+        });
+        assert.match(
+          out,
+          /Added gemini-credits@default\. It runs under agy@default in its own Antigravity home and bills only this Gemini API key\./,
+        );
+        assert.match(
+          out,
+          /Its balance is estimated from the \$40 monthly grant until a session reads it \(optional: schmear credits login google\)\./,
+        );
+        await assert.rejects(
+          runCredits([], noFetch, adapters, "agy@default"),
+          /agy@default owns gemini-credits@default already/,
+        );
       });
     });
 
-    it("the Google credit prompt defaults to the first open billing account, not Done", async () => {
+    it("with a Google session offers each applied USD credit's billing account no pool spends, plus Skip", async () => {
       await runInit(true);
       await withAgy(async () => {
-        await runGoogleLogin(GOOGLE_COOKIE, "g", googleFetch(one));
-        const { questions } = await runCredits(["google", "done", "done"], googleFetch(one));
-        assert.match(questions[1] as string, new RegExp(`\\(${BILLING}, done\\) \\[${BILLING}\\] $`));
+        const eur = "FEDCBA-012345-ABCDEF";
+        const accounts = [
+          ...one,
+          { email: "two@example.com", billing: BILLING_2 },
+          { email: "eu@example.com", billing: eur, currency: "EUR" },
+        ];
+        await runGoogleLogin(GOOGLE_COOKIE, "g", googleFetch(accounts));
+        setConfig((config) => {
+          config.credits = {
+            "gemini-credits@k1c": { keyCommand: ["x"], overageOff: true, billingAccount: BILLING_2 },
+          };
+        });
+        const { questions, out } = await runCredits(
+          ["pro", BILLING, GEMINI_KEY, "yes"],
+          googleFetch(accounts),
+          adapters,
+          "agy@default",
+        );
+        assert.equal(
+          questions[1],
+          `Which billing account is its credit applied to? (${BILLING}, skip) [${BILLING}] `,
+        );
+        assert.match(
+          out,
+          new RegExp(`! billing account ${eur}: Google credit is in EUR; schmear meters USD`),
+        );
+        assert.doesNotMatch(out, /estimated/);
+        assert.deepEqual(json(configJson).credits["gemini-credits@default"], {
+          keyCommand: agyKey,
+          overageOff: true,
+          grantUsd: 10,
+          billingAccount: BILLING,
+        });
+        assert.doesNotMatch(out + questions.join(""), /synthetic-google-secret/);
+      });
+    });
+
+    it("credits agy@<n> refuses an account that is not consented, and needs a consented Antigravity account", async () => {
+      await runInit(true);
+      await withAgy(async () => {
+        await assert.rejects(
+          runCredits([], noFetch, adapters, "agy@nope"),
+          /agy@nope is not a consented account/,
+        );
+        setConfig((config) => {
+          (config.agents as Record<string, { consent: boolean }>)["agy@default"].consent = false;
+        });
+        await assert.rejects(
+          runCredits([], noFetch, adapters, "agy@default"),
+          /Antigravity is not set up in schmear; run schmear init and tick an Antigravity account\./,
+        );
       });
     });
 
@@ -2144,185 +2075,6 @@ describe("init", () => {
       } finally {
         clearCredits();
       }
-    });
-
-    it("the wizard writes a gemini-credits pool for agy@default with the billing account, gated on a typed yes", async () => {
-      await runInit(true);
-      await withAgy(async () => {
-        await runGoogleLogin(GOOGLE_COOKIE, "g", googleFetch(one));
-        const declined = await runCredits(
-          ["google", BILLING, "agy@default", GEMINI_KEY, "no", "done", "done"],
-          googleFetch(one),
-        );
-        assert.match(declined.out, new RegExp(`Not confirmed; no pool written for ${BILLING}`));
-        assert.equal(json(configJson).credits, undefined);
-
-        const store = keychain();
-        const { questions, out } = await runCredits(
-          ["google", BILLING, "agy@default", GEMINI_KEY, "yes", "done"],
-          googleFetch(one),
-          adapters,
-          undefined,
-          undefined,
-          store.sys,
-        );
-        assert.match(questions[0] as string, /^What do you want to add\? \(claude, google, done\)/);
-        assert.match(questions[1] as string, new RegExp(`^Spend a Google credit\\? \\(${BILLING}, done\\)`));
-        assert.match(
-          questions[2] as string,
-          /^Which account should spend it\? Its tasks run under that account's CLI login\. \(agy@default\)/,
-        );
-        assert.match(out, new RegExp(`me@example\\.com\\s+\\$8\\.50 of \\$10.*${BILLING}.*no pool`));
-        assert.equal(
-          questions[3],
-          `Paste ${BILLING}'s API key\nCreate it at aistudio.google.com/apikey in the project that bills ${BILLING}. Input is hidden. Enter alone skips this pool. `,
-        );
-        assert.ok(out.includes("Stored the key in your login Keychain as schmear-gemini-default"));
-        assert.deepEqual(store.items, { "schmear-gemini-default": GEMINI_KEY });
-        const text = questions.join("\n");
-        noKeyIn(out + text + readFileSync(configJson, "utf8"), store.calls);
-        assert.match(
-          text,
-          new RegExp(
-            `confirm this key's project bills to ${BILLING}\\. Credit runs do not load your Antigravity settings`,
-          ),
-        );
-        assert.match(text, /it cannot see your AI Studio prepaid balance/);
-        assert.deepEqual(json(configJson).credits, {
-          "gemini-credits@default": { keyCommand: agyKey, overageOff: true, billingAccount: BILLING },
-        });
-        assert.doesNotMatch(out + text, /synthetic-google-secret/);
-        assert.match(
-          out,
-          /Added gemini-credits@default\. It runs under agy@default in its own Antigravity home and bills only this Gemini API key\./,
-        );
-      });
-    });
-
-    it("does not offer a billing account an existing pool owns, nor an owner that has a pool", async () => {
-      await runInit(true);
-      await withAgy(async () => {
-        await runGoogleLogin(GOOGLE_COOKIE, "g", googleFetch(one));
-        setConfig((config) => {
-          config.credits = {
-            "gemini-credits@default": { keyCommand: agyKey, overageOff: true, billingAccount: BILLING },
-          };
-        });
-        const owned = await runCredits(["google", "done"], googleFetch(one));
-        assert.match(owned.out, new RegExp(`${BILLING}.*spent by gemini-credits@default`));
-        assert.doesNotMatch(owned.questions.join("\n"), /Spend a Google credit/);
-
-        const two = [...one, { email: "two@example.com", billing: BILLING_2 }];
-        const noOwner = await runCredits(["google", "done"], googleFetch(two));
-        assert.match(noOwner.out, /Every consented Antigravity account owns a gemini-credits pool already/);
-        assert.doesNotMatch(noOwner.questions.join("\n"), /Spend a Google credit/);
-
-        setConfig((config) => {
-          const agents = config.agents as Record<string, unknown>;
-          agents["agy@k1c"] = { ...(agents["agy@default"] as object), home: join(home, "k1c-agy") };
-        });
-        const next = await runCredits(
-          ["google", BILLING_2, "agy@k1c", GEMINI_KEY, "yes", "done"],
-          googleFetch(two),
-        );
-        assert.match(
-          next.questions[1] as string,
-          new RegExp(`^Spend a Google credit\\? \\(${BILLING_2}, done\\)`),
-        );
-        assert.match(
-          next.questions[2] as string,
-          /^Which account should spend it\? Its tasks run under that account's CLI login\. \(agy@k1c\)/,
-        );
-        assert.deepEqual(Object.keys(json(configJson).credits), [
-          "gemini-credits@default",
-          "gemini-credits@k1c",
-        ]);
-        assert.equal(json(configJson).credits["gemini-credits@k1c"].billingAccount, BILLING_2);
-      });
-    });
-
-    it("credits agy@<n> offers only that owner and ends after its pool, and refuses a missing or owning account", async () => {
-      await runInit(true);
-      await withAgy(async () => {
-        await runGoogleLogin(GOOGLE_COOKIE, "g", googleFetch(one));
-        setConfig((config) => {
-          const agents = config.agents as Record<string, unknown>;
-          agents["agy@k1c"] = { ...(agents["agy@default"] as object), home: join(home, "k1c-agy") };
-        });
-        // The Console fetch refuses Google hosts, so these errors come before any read.
-        await assert.rejects(
-          runCredits([], consoleFetch(), adapters, "agy@nope"),
-          /agy@nope is not a consented account/,
-        );
-        const { questions, out } = await runCredits(
-          [BILLING, "", GEMINI_KEY, "yes"],
-          googleFetch(one),
-          adapters,
-          "agy@k1c",
-        );
-        assert.match(out, /Added gemini-credits@k1c\. It runs under agy@k1c in its own Antigravity home/);
-        assert.equal(questions.length, 4);
-        assert.doesNotMatch(questions.join("\n"), /What do you want to add/);
-        assert.match(
-          questions[1] as string,
-          /^Which account should spend it\? Its tasks run under that account's CLI login\. \(agy@k1c\)/,
-        );
-        assert.deepEqual(Object.keys(json(configJson).credits), ["gemini-credits@k1c"]);
-        await assert.rejects(
-          runCredits([], consoleFetch(), adapters, "agy@k1c"),
-          /agy@k1c owns gemini-credits@k1c already/,
-        );
-      });
-    });
-
-    it("does not offer a credit that is not in USD, and warns naming its billing account", async () => {
-      await runInit(true);
-      await withAgy(async () => {
-        await runGoogleLogin(GOOGLE_COOKIE, "g", googleFetch(one));
-        const mixed = [...one, { email: "eu@example.com", billing: BILLING_2, currency: "EUR" }];
-        const { questions, out } = await runCredits(["google", "done", "done"], googleFetch(mixed));
-        assert.match(
-          out,
-          new RegExp(`! billing account ${BILLING_2}: Google credit is in EUR; schmear meters USD`),
-        );
-        assert.match(questions[1] as string, new RegExp(`^Spend a Google credit\\? \\(${BILLING}, done\\)`));
-      });
-    });
-
-    it("needs a consented Antigravity account; with agy but no Claude, runs the Google branch alone, asking import-or-paste when there is no Google session", async () => {
-      await runInit(true);
-      await withAgy(async () => {
-        await runGoogleLogin(GOOGLE_COOKIE, "g", googleFetch(one));
-        setConfig((config) => {
-          (config.agents as Record<string, { consent: boolean }>)["agy@default"].consent = false;
-        });
-        await assert.rejects(
-          runCredits([], googleFetch(one), adapters, "agy@default"),
-          /Antigravity is not set up in schmear; run schmear init and tick an Antigravity account\./,
-        );
-        setConfig((config) => {
-          const agents = config.agents as Record<string, unknown>;
-          agents["agy@k1c"] = {
-            ...(agents["agy@default"] as object),
-            consent: true,
-            home: join(home, "k1c-agy"),
-          };
-        });
-        const added = await runCredits(["google", "done", "done"], googleFetch(one));
-        assert.match(added.questions[1] as string, /^Spend a Google credit\?/);
-        setConfig((config) => {
-          delete (config.agents as Record<string, unknown>)["agy@k1c"];
-          (config.agents as Record<string, { consent: boolean }>)["agy@default"].consent = true;
-          (config.agents as Record<string, { consent: boolean }>)["claude@default"].consent = false;
-        });
-        const direct = await runCredits(["done"], googleFetch(one));
-        assert.match(direct.questions[0] as string, /^Spend a Google credit\?/);
-        rmSync(googleSessionsJson);
-        const { questions, out } = await runCredits([]);
-        assert.match(questions[0] as string, /^How should schmear get your Google session\?/);
-        assert.match(out, /Nothing to add\.$/);
-        assert.doesNotMatch(out, /No Google credit is applied/);
-      });
     });
   });
 
@@ -2659,7 +2411,11 @@ describe("init", () => {
     const loginsDir = join(home, ".local", "share", "schmear", "logins");
     const mine = "me@x.com";
     // The default claude is `mine`; an account's find and usage follow the email the fake login "signed in" as.
-    const claudeWith = (accountEmail: string | ((dir: string) => string) | undefined, usageError?: string) =>
+    const claudeWith = (
+      accountEmail: string | ((dir: string) => string) | undefined,
+      usageError?: string,
+      plan = "pro",
+    ) =>
       ({
         ...adapters,
         claude: {
@@ -2672,7 +2428,7 @@ describe("init", () => {
                     version: "2.1.330",
                     email:
                       typeof accountEmail === "function" ? accountEmail(env.CLAUDE_CONFIG_DIR) : accountEmail,
-                    plan: "pro",
+                    plan,
                   }
               : { version: "2.1.330", email: mine, plan: "max_5x" },
           readUsage: async (_bin: string, env?: Record<string, string>): Promise<AgentReading> => ({
@@ -2703,14 +2459,17 @@ describe("init", () => {
       }
     };
     /**
-     * Terminal init answering the menus with `picks` in order (then "done") and each nickname prompt with the next of
-     * `nicknames`; `run` resolves `code`. `validators` holds each nickname prompt's validate.
+     * Terminal init answering the menus with `picks` in order (then "done"), each text prompt with the next of
+     * `nicknames` and each hidden one with the next of `secrets`; `run` resolves `code`. `validators` holds each
+     * text prompt's validate.
      */
     const menuInit = (
       picks: string[],
       agents: Record<AgentId, AgentAdapter>,
       code = 0,
       nicknames: string[] = ["work"],
+      secrets: string[] = [],
+      sys = keychain().sys,
     ) => {
       const ran: { command: string; args: string[]; env: Record<string, string> }[] = [];
       const asked: string[] = [];
@@ -2729,6 +2488,10 @@ describe("init", () => {
               if (opts?.validate) validators.push(opts.validate);
               return nicknames.shift() ?? "";
             },
+            secret: async (message) => {
+              asked.push(message);
+              return secrets.shift() ?? "";
+            },
             run: async (command, args, env) => {
               ran.push({ command, args, env });
               return code;
@@ -2736,6 +2499,8 @@ describe("init", () => {
           },
           agents,
           countInstall,
+          keyFetch(noFetch),
+          sys,
         ),
       ).then((r) => ({ ...r, ran, asked, validators }));
     };
@@ -2770,6 +2535,64 @@ describe("init", () => {
         assert.match(out, /● work\s+pro\n\s+All models\s+[█░]+\s+50%\s+7d/);
         assert.match(out, /● default\s+Max 5x\s+\$100 API credits \/ month · schmear credits/);
         assert.doesNotMatch(out, /● work.*API credits/);
+      });
+    });
+
+    it("adding a Claude Max account asks for its key and writes its pool with the key's org and the plan's grant", async () => {
+      await keepConfig(async () => {
+        try {
+          const { asked, out } = await menuInit(
+            ["claude", "continue", "done"],
+            claudeWith("work@x.com", undefined, "max_20x"),
+            0,
+            ["work", "yes"],
+            [MEMBER_KEY],
+          );
+          assert.deepEqual(asked.slice(3, 5), [
+            "Paste claude@work's API key",
+            "Type yes to confirm auto-reload is off",
+          ]);
+          assert.match(out, /Added claude@work {2}work@x\.com · Max 20x\n/);
+          assert.match(out, /Added claude-credits@work\. It runs under claude@work \(/);
+          assert.match(out, /API credits .*\$200 of \$200 left \(estimated\)/);
+          assert.deepEqual(json(configJson).credits, {
+            "claude-credits@work": {
+              org: ORG_MEMBER,
+              keyCommand: keyRead("schmear-anthropic-work"),
+              overageOff: true,
+              grantUsd: 200,
+            },
+          });
+          assert.ok(stored().includes("claude@work"));
+        } finally {
+          clearCredits();
+        }
+      });
+    });
+
+    it("adding an Antigravity account asks for its plan, and Skip writes no pool", async () => {
+      const agyWith = {
+        ...adapters,
+        agy: {
+          ...adapters.agy,
+          find: async (_bin: string, env?: Record<string, string>) => ({
+            version: "1.5.14",
+            email: env?.HOME?.includes("agy-work") ? "work@x.com" : mine,
+          }),
+          readUsage: async (): Promise<AgentReading> => ({
+            agent: "agy",
+            fetchedAt: Date.now(),
+            warnings: [],
+            pools: [],
+          }),
+        } as AgentAdapter,
+      } as Record<AgentId, AgentAdapter>;
+      await keepConfig(async () => {
+        const { asked, out } = await menuInit(["agy", "continue", "skip", "done"], agyWith);
+        assert.ok(asked.includes("Which Google AI plan does agy@work have?"), asked.join("\n"));
+        assert.match(out, /No plan; no pool written for agy@work\./);
+        assert.ok(stored().includes("agy@work"));
+        assert.equal(json(configJson).credits, undefined);
       });
     });
 

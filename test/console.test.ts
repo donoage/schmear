@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   consoleSessionsPath,
-  isAutoReloadMessage,
   isExpiredMessage,
   listOrgs,
   PASTE,
@@ -118,6 +117,7 @@ const failure = (r: Awaited<ReturnType<typeof readCredits>>): string => {
   assert.ok("error" in r, "expected an error");
   return r.error;
 };
+const refused = (r: Awaited<ReturnType<typeof readCredits>>): boolean => "error" in r && r.refused === true;
 const approx = (actual: number, expected: number) =>
   assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} != ${expected}`);
 
@@ -381,6 +381,26 @@ describe("readConsole", () => {
       "session main: org Synthetic Member Org: Claude Console billing access was denied. Ask the organization owner for billing access.",
     );
     assert.equal(usd(out.owner).usd, 187.25);
+    assert.equal(refused(out.member), false);
+  });
+
+  it("a pool is refused when any session's read refused it, whatever the other sessions answered", async () => {
+    const credits = await fixture("credits");
+    const out = await readConsole(
+      { a: "k=a", b: "k=b" },
+      { p: API },
+      fakeFetch({
+        orgs: { "k=a": await fixture("organizations"), "k=b": [] },
+        orgsStatus: { "k=b": 401 },
+        credits: { ...credits, auto_reload_settings: { enabled: true } },
+      }),
+      NOW,
+    );
+    assert.match(
+      failure(out.p),
+      /^Console session b expired\..* session a: Console org .* has auto-reload on/,
+    );
+    assert.equal(refused(out.p), true);
   });
 
   it("a credits error in one session falls through to a later session that reads the org", async () => {
@@ -463,17 +483,12 @@ describe("readCredits", () => {
     ["a number", 0, UNRECOGNIZED],
     ["an array", [], UNRECOGNIZED],
   ] as const) {
-    it(`auto-reload ${name} is skipped with its message`, async () => {
-      assert.equal(failure(await reloading(settings)), message);
-      assert.ok(isAutoReloadMessage(message));
+    it(`auto-reload ${name} is refused with its message`, async () => {
+      const r = await reloading(settings);
+      assert.equal(failure(r), message);
+      assert.equal(refused(r), true);
     });
   }
-  it("isAutoReloadMessage rejects other errors", () => {
-    assert.equal(
-      isAutoReloadMessage("Console org Synthetic API Org bills in EUR; schmear meters USD"),
-      false,
-    );
-  });
 
   it("takes the soonest grant with credit left and ignores exhausted and undated ones for the expiry", async () => {
     const r = usd(
@@ -588,11 +603,10 @@ describe("readCredits", () => {
     approx(r.floorUsd, 0.02 * 200);
   });
 
-  it("a currency other than USD is an error", async () => {
-    assert.equal(
-      failure(await read({ ...wallet([], []), currency: "EUR" })),
-      "Console org Synthetic API Org bills in EUR; schmear meters USD",
-    );
+  it("a currency other than USD is a refusal", async () => {
+    const r = await read({ ...wallet([], []), currency: "EUR" });
+    assert.equal(failure(r), "Console org Synthetic API Org bills in EUR; schmear meters USD");
+    assert.equal(refused(r), true);
   });
 
   for (const [status, message] of [

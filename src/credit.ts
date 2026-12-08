@@ -20,7 +20,7 @@ import {
   type WorkerRun,
 } from "./types.ts";
 import { errorMessage, execFileAsync, isRecord } from "./util.ts";
-import { NAMES } from "./view.ts";
+import { formatDate, formatUsd, NAMES } from "./view.ts";
 
 const LedgerLineSchema = z.discriminatedUnion("kind", [
   z.object({
@@ -29,6 +29,13 @@ const LedgerLineSchema = z.discriminatedUnion("kind", [
     usd: z.number(),
     floorUsd: z.number().min(0),
     tranche: z.string().optional(),
+    // The rest of the read, so a pool no session reads can be estimated from it (§13).
+    grantedUsd: z.number().optional(),
+    resetsAt: z.number().nullable().optional(),
+    expiring: z.object({ usd: z.number(), grantedUsd: z.number() }).optional(),
+    name: z.string().optional(),
+    // A seed from the plan's monthly grant, not a read.
+    estimated: z.literal(true).optional(),
   }),
   z.object({
     at: z.number(),
@@ -41,11 +48,15 @@ const LedgerLineSchema = z.discriminatedUnion("kind", [
 ]);
 export type LedgerLine = z.infer<typeof LedgerLineSchema>;
 type TaskKind = Exclude<LedgerLine["kind"], "balance" | "cleared">;
+type BalanceLine = Extract<LedgerLine, { kind: "balance" }>;
+type Balance = Exclude<VendorBalance, { error: string }>;
 
 /** Credits are valued as a 30-day allowance, so a grant near expiry outranks subscriptions (§13). */
 const PERIOD_HOURS = 720;
 /** Above Claude Code's ~28 h per-call limit (R11), so an older unsettled reserve is a killed process's leak. */
 const RESERVE_TTL_MS = 30 * 3_600_000;
+/** A seed's guess at when the monthly grant resets; a wrong one self-corrects when the vendor reports the credit out. */
+const SEED_PERIOD_MS = 30 * 24 * 3_600_000;
 
 const ledgerPath = (poolId: string): string => join(stateDir(), "ledger", `${poolId}.jsonl`);
 
@@ -174,7 +185,7 @@ function entryError(id: string, entry: unknown): string | undefined {
   if (!parsed) return "credit pool id invalid";
   const invalid = (field: string) => `credit pool config invalid: ${field}`;
   if (!isRecord(entry) || Array.isArray(entry)) return invalid("not an object");
-  const { keyCommand, overageOff, taskCapUsd, org, billingAccount } = entry;
+  const { keyCommand, overageOff, taskCapUsd, org, billingAccount, grantUsd } = entry;
   if (
     !Array.isArray(keyCommand) ||
     keyCommand.length === 0 ||
@@ -187,11 +198,16 @@ function entryError(id: string, entry: unknown): string | undefined {
     !(typeof taskCapUsd === "number" && Number.isFinite(taskCapUsd) && taskCapUsd > 0)
   )
     return invalid("taskCapUsd");
+  if (grantUsd !== undefined && !(typeof grantUsd === "number" && Number.isFinite(grantUsd) && grantUsd > 0))
+    return invalid("grantUsd");
   if (parsed.key === "claude-credits" && !(typeof org === "string" && org.length > 0)) return invalid("org");
   if (parsed.key === "gemini-credits") {
     // agy has no budget stop, so a cap would be ledger-only.
     if (taskCapUsd !== undefined) return invalid("taskCapUsd");
-    if (!(typeof billingAccount === "string" && BILLING_ACCOUNT_RE.test(billingAccount)))
+    if (
+      billingAccount !== undefined &&
+      !(typeof billingAccount === "string" && BILLING_ACCOUNT_RE.test(billingAccount))
+    )
       return invalid("billingAccount");
   }
   return undefined;
@@ -223,7 +239,7 @@ export function parseCredits(
   }
   // Two pools on one org or billing account would each spend its whole balance, so both are skipped.
   for (const [id, pool] of pools) {
-    const other = [...pools].find(([o, p]) => o !== id && owner(p) === owner(pool));
+    const other = [...pools].find(([o, p]) => o !== id && owner(p) !== undefined && owner(p) === owner(pool));
     if (other)
       invalid.set(
         id,
@@ -271,9 +287,18 @@ const readBalances = readWith("claude", (sessions, pools) =>
   readConsole(sessions, Object.fromEntries(pools.map(([id, p]) => [id, p.org as string]))),
 );
 
-const readGoogleBalances = readWith("google", (sessions, pools) =>
-  readGoogle(sessions, Object.fromEntries(pools.map(([id, p]) => [id, p.billingAccount as string]))),
-);
+const readGoogleBalances = readWith("google", async (sessions, pools) => {
+  const billed = pools.filter(([, p]) => p.billingAccount !== undefined);
+  return {
+    ...Object.fromEntries(pools.map(([id]) => [id, { error: "no billing account recorded for this pool" }])),
+    ...(billed.length === 0
+      ? {}
+      : await readGoogle(
+          sessions,
+          Object.fromEntries(billed.map(([id, p]) => [id, p.billingAccount as string])),
+        )),
+  };
+});
 
 /** What differs per credit key: the balance read, the key's launch, and how a run's outcome is read. */
 interface Vendor {
@@ -311,29 +336,60 @@ const writeError = (err: unknown): string => (err as NodeJS.ErrnoException).code
 
 /**
  * The balance line to append for a read at `fetchedAt`, or undefined when `last` stands: the read is not newer, or
- * has the same amounts and no differing tranche. An absent tranche never counts as a change, so a field that flaps
- * cannot clear `exhausted` or drop settles; a new tranche with equal amounts is the next grant.
+ * has the same amounts, expiry and no differing tranche. An absent tranche never counts as a change, so a field that
+ * flaps cannot clear `exhausted` or drop settles; a new tranche with equal amounts is the next grant. A line without
+ * the whole read, or an estimate, is always replaced.
  */
 export function newBase(
-  last: Extract<LedgerLine, { kind: "balance" }> | undefined,
-  balance: Exclude<VendorBalance, { error: string }>,
+  last: BalanceLine | undefined,
+  balance: Balance,
   fetchedAt: number,
 ): LedgerLine | undefined {
-  const { usd, floorUsd, tranche } = balance;
+  const { usd, floorUsd, tranche, grantedUsd, expiring, name } = balance;
+  const { resetsAt } = balance.window;
   // An older read (another process's, cached before this one's) never replaces a newer base.
   if (last && last.at >= fetchedAt) return undefined;
   const changed =
     !last ||
+    last.grantedUsd === undefined ||
+    last.estimated === true ||
+    last.resetsAt !== resetsAt ||
     last.usd !== usd ||
     last.floorUsd !== floorUsd ||
     (last.tranche !== undefined && tranche !== undefined && last.tranche !== tranche);
   if (!changed) return undefined;
-  return { at: fetchedAt, kind: "balance", usd, floorUsd, ...(tranche !== undefined ? { tranche } : {}) };
+  return {
+    at: fetchedAt,
+    kind: "balance",
+    usd,
+    floorUsd,
+    ...(tranche !== undefined ? { tranche } : {}),
+    grantedUsd,
+    resetsAt,
+    ...(expiring === undefined ? {} : { expiring }),
+    ...(name === undefined ? {} : { name }),
+  };
 }
 
+/** A ledger line read back as the balance it recorded. */
+const lineBalance = (l: BalanceLine & { grantedUsd: number }): Balance => ({
+  usd: l.usd,
+  grantedUsd: l.grantedUsd,
+  floorUsd: l.floorUsd,
+  window: { resetsAt: l.resetsAt ?? null },
+  ...(l.expiring === undefined ? {} : { expiring: l.expiring }),
+  warnings: [],
+  ...(l.name === undefined ? {} : { name: l.name }),
+});
+
 /** One pool's reading, with its last key failure as a warning (decision 6). */
-async function poolReading(id: string, balance: VendorBalance, fetchedAt: number): Promise<UsageReading> {
-  const reading = await balanceReading(id, balance, fetchedAt);
+async function poolReading(
+  id: string,
+  balance: VendorBalance,
+  fetchedAt: number,
+  grantUsd: number | undefined,
+): Promise<UsageReading> {
+  const reading = await balanceReading(id, balance, fetchedAt, grantUsd);
   const failure = await readKeyError(id);
   if (failure) {
     const at = new Date(failure.at).toISOString().slice(0, 16).replace("T", " ");
@@ -349,10 +405,7 @@ async function poolReading(id: string, balance: VendorBalance, fetchedAt: number
  * The window's remaining fraction: 0 at or under the pool floor. A dated window measures only the money expiring at its
  * reset (`expiring`, at most `left`), so purchased or later money adds no urgency.
  */
-function creditWindow(
-  balance: Exclude<VendorBalance, { error: string }>,
-  left: number,
-): { remaining: number; expiring?: number } {
+function creditWindow(balance: Balance, left: number): { remaining: number; expiring?: number } {
   const floor = left <= balance.floorUsd;
   if (balance.expiring) {
     const expiring = Math.min(balance.expiring.usd, Math.max(0, left));
@@ -365,10 +418,17 @@ function creditWindow(
 
 /**
  * The vendor balance, recorded as a `balance` line when it differs from the last one and is newer, minus what the
- * ledger holds and settled since. An unreadable balance or ledger skips the pool.
+ * ledger holds and settled since. A balance no session could read is estimated from the newest balance line while
+ * its grant is live, else from a seed of the plan's monthly `grantUsd`. A refused balance, an unreadable ledger, or an
+ * unreadable balance with nothing to estimate from skips the pool.
  */
-async function balanceReading(id: string, balance: VendorBalance, fetchedAt: number): Promise<UsageReading> {
-  if ("error" in balance) return skipped(id, balance.error, fetchedAt);
+async function balanceReading(
+  id: string,
+  read: VendorBalance,
+  fetchedAt: number,
+  grantUsd: number | undefined,
+): Promise<UsageReading> {
+  if ("error" in read && read.refused) return skipped(id, read.error, fetchedAt);
   const parsed = parseCreditPool(id) as NonNullable<ReturnType<typeof parseCreditPool>>;
   let lines: LedgerLine[];
   try {
@@ -376,11 +436,36 @@ async function balanceReading(id: string, balance: VendorBalance, fetchedAt: num
   } catch (err) {
     return skipped(id, `credit ledger unreadable: ${errorMessage(err)}`, fetchedAt);
   }
-  const line = newBase(
-    lines.findLast((l) => l.kind === "balance"),
-    balance,
-    fetchedAt,
-  );
+  const last = lines.findLast((l) => l.kind === "balance");
+  let line: LedgerLine | undefined;
+  let balance: Balance;
+  let estimate: string | undefined;
+  if ("error" in read) {
+    const now = Date.now();
+    let base =
+      last?.grantedUsd !== undefined && (last.resetsAt ?? Number.POSITIVE_INFINITY) > now
+        ? (last as BalanceLine & { grantedUsd: number })
+        : undefined;
+    if (!base) {
+      if (grantUsd === undefined) return skipped(id, read.error, fetchedAt);
+      base = {
+        at: now,
+        kind: "balance",
+        usd: grantUsd,
+        floorUsd: 0.02 * grantUsd,
+        grantedUsd: grantUsd,
+        resetsAt: now + SEED_PERIOD_MS,
+        expiring: { usd: grantUsd, grantedUsd: grantUsd },
+        estimated: true,
+      };
+      line = base;
+    }
+    balance = lineBalance(base);
+    estimate = `balance estimated from ${base.estimated ? `the ${formatUsd(base.grantedUsd)} monthly grant` : `the read of ${formatDate(base.at)}`} and spending since; ${read.error}`;
+  } else {
+    balance = read;
+    line = newBase(last, balance, fetchedAt);
+  }
   if (line) {
     try {
       await appendLedger(id, line);
@@ -398,6 +483,7 @@ async function balanceReading(id: string, balance: VendorBalance, fetchedAt: num
     fetchedAt,
     warnings: [
       ...balance.warnings,
+      ...(estimate === undefined ? [] : [estimate]),
       ...(exhausted
         ? [
             `${id} stopped after the vendor reported its credit exhausted; after you add credit, run schmear credits reset ${id}`,
@@ -421,6 +507,7 @@ async function balanceReading(id: string, balance: VendorBalance, fetchedAt: num
           ...(balance.grantUsd === undefined ? {} : { grant: balance.grantUsd }),
           ...(balance.purchasedUsd === undefined ? {} : { purchased: balance.purchasedUsd }),
           ...(balance.spentMonthUsd === undefined ? {} : { spentMonth: balance.spentMonthUsd }),
+          ...(estimate === undefined ? {} : { estimated: true }),
         },
       },
     ],
@@ -458,8 +545,11 @@ export async function readCreditPools(
     let reading = (await usage(key, read, maxAgeMs)) as ProviderReading;
     if (mine.some(([id, p]) => reading.owners?.[id] !== owner(p)))
       reading = (await usage(key, read, 0)) as ProviderReading;
-    for (const [id] of mine) {
-      out.set(id, await poolReading(id, reading.balances[id] as VendorBalance, reading.fetchedAt));
+    for (const [id, pool] of mine) {
+      out.set(
+        id,
+        await poolReading(id, reading.balances[id] as VendorBalance, reading.fetchedAt, pool.grantUsd),
+      );
     }
   }
   return out;

@@ -292,19 +292,19 @@ describe("readGoogle", () => {
 
   it("an unapplied credit is its own error while no applied credit was seen", async () => {
     const unappliedOnly = await readGoogle(sessionsOf("a"), { p: BILLING_A }, fakeGoogle({ a: [unapplied] }));
-    assert.equal(
-      errorOf(unappliedOnly, "p"),
-      "Google credit is not applied to a billing account; apply it at me.developers.google.com/benefits",
-    );
+    assert.deepEqual(unappliedOnly.p, {
+      error:
+        "Google credit is not applied to a billing account; apply it at me.developers.google.com/benefits",
+      refused: true,
+    });
     const other = await readGoogle(
       sessionsOf("a"),
       { p: BILLING_A },
       fakeGoogle({ a: [unapplied, applied(USD_100_87_5(BILLING_B))] }),
     );
-    assert.equal(
-      errorOf(other, "p"),
-      `no Google credit for billing account ${BILLING_A} in any Google session`,
-    );
+    assert.deepEqual(other.p, {
+      error: `no Google credit for billing account ${BILLING_A} in any Google session`,
+    });
   });
 
   it("a non-USD credit is an error naming the currency", async () => {
@@ -314,6 +314,7 @@ describe("readGoogle", () => {
       fakeGoogle({ a: [applied(amounts(BILLING_A, ["TRY", 4983, 710000000], ["TRY"]))] }),
     );
     assert.equal(errorOf(result, "p"), "Google credit is in TRY; schmear meters USD");
+    assert.deepEqual(result.p, { error: "Google credit is in TRY; schmear meters USD", refused: true });
   });
 
   const SIGNED_OUT: [string, Account][] = [

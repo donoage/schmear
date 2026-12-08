@@ -8,10 +8,8 @@ import { parse as parseToml, stringify as stringifyToml } from "smol-toml";
 import { workerEnv } from "./acp.ts";
 import { grokHome } from "./agents/grok.ts";
 import { opencodeConfigDir } from "./agents/opencode.ts";
-import { type ImportDeps, importSessions } from "./browser-login.ts";
 import {
   type ConsoleOrg,
-  isAutoReloadMessage,
   listOrgs,
   readCredits,
   readSessionEntries,
@@ -64,7 +62,6 @@ import {
   PACKAGE_VERSION,
   SYS,
   type Sys,
-  slug,
 } from "./util.ts";
 import {
   apiOnlyAccounts,
@@ -126,6 +123,7 @@ export async function init(
   adapters: Record<AgentId, AgentAdapter>,
   installAdapters: () => Promise<void>,
   fetchFn: typeof fetch = fetch,
+  sys: Sys = SYS,
 ): Promise<void> {
   if (opts.cliPath.includes("/_npx/")) {
     throw new Error(
@@ -376,6 +374,10 @@ export async function init(
         known.push({ id, agent, found });
         accountFound.set(id, found);
         io.log("ok", `Added ${subscriptionLabel(id, found)}`);
+        if (agent === "agy" || (agent === "claude" && planCredits(found.plan) !== undefined)) {
+          await addPool(io, { agent, account: nickname, plan: found.plan }, { fetchFn, sys });
+          config = await readConfig();
+        }
       };
       for (;;) {
         const pick = await io.select("Add another subscription?", menu, "done");
@@ -577,7 +579,7 @@ export async function init(
       );
       if (answer === "now") {
         try {
-          await runCreditsWizard(io, adapters, fetchFn, undefined, SYS);
+          await runCreditsWizard(io, adapters, fetchFn, undefined, sys);
         } catch (err) {
           io.log("warn", errorMessage(err));
         }
@@ -913,9 +915,6 @@ function logOrg(io: InitIO, org: ConsoleOrg, balance: VendorBalance, note?: stri
   }
 }
 
-const autoReloadOn = (balance: VendorBalance): boolean =>
-  "error" in balance && isAutoReloadMessage(balance.error);
-
 /** The Cookie header as one line of printable ASCII, after checking the session label. */
 function cookieOf(header: string, label: string): string {
   if (!parseCreditPool(`claude-credits@${label}`)) {
@@ -1037,7 +1036,7 @@ export async function logoutConsole(
   for (const [id, owner] of orphaned)
     io.log(
       "warn",
-      `${id} read ${owner} only through this session; it is skipped until you run: schmear credits login ${vendor}`,
+      `${id} read ${owner} only through this session; its balance is estimated, or it is skipped with no plan grant or earlier read, until you run: schmear credits login ${vendor}`,
     );
   io.end(`Removed ${name} session ${label}.`);
 }
@@ -1207,20 +1206,16 @@ export async function creditsStatus(
   io.end("Done.");
 }
 
-/** `credits [account]` (§13): one pool per Console org or Google credit; `account` (`claude@<n>`, bare `<n>` or `agy@<n>`) preselects the owner. */
+/** `credits [account]` (§13): one pool per plan's API credit, set up from its key; `account` (`claude@<n>`, bare `<n>` or `agy@<n>`) names the owner. */
 export async function setupCredits(
   io: InitIO,
   adapters: Record<AgentId, AgentAdapter>,
   fetchFn: typeof fetch = fetch,
   account?: string,
   sys: Sys = SYS,
-  cookies?: ImportDeps["cookies"],
 ): Promise<void> {
-  io.start(
-    `schmear ${PACKAGE_VERSION} · credits`,
-    "spend each Claude Console org's and Google credit's balance on a separate lane",
-  );
-  io.end(await runCreditsWizard(io, adapters, fetchFn, account, sys, cookies));
+  io.start(`schmear ${PACKAGE_VERSION} · credits`, "spend each plan's API credits on a separate lane");
+  io.end(await runCreditsWizard(io, adapters, fetchFn, account, sys));
 }
 
 /** Each consented Claude account with the plan its own login reports. */
@@ -1245,7 +1240,7 @@ const KEY_SITE: Record<KeyVendor, string> = {
   gemini: "aistudio.google.com/apikey",
 };
 
-/** §3.4: a stored key reused or a pasted key checked, then the typed yes, then a pasted key stored; returns the pool's `keyCommand`, or undefined when no pool is to be written. */
+/** §3.4: a stored key reused or a pasted key checked, then the typed yes, then a pasted key stored; returns the pool's `keyCommand` and, for Anthropic, the key's org, or undefined when no pool is to be written. */
 async function askKey(
   io: InitIO,
   o: {
@@ -1253,25 +1248,35 @@ async function askKey(
     poolId: string;
     name: string;
     subject: string;
-    org?: ConsoleOrg;
+    keyDetail: string;
     title: string;
     detail: string;
+    /** Why a key of this org cannot be used, if it cannot. */
+    orgProblem?: (org: string) => string | undefined;
   },
   fetchFn: typeof fetch,
   sys: Sys,
-): Promise<string[] | undefined> {
+): Promise<{ keyCommand: string[]; org?: string } | undefined> {
   const service = keyService(o.poolId);
   const store = storeName(sys.platform);
-  const check = (key: string) => checkKey(o.vendor, key, fetchFn, o.org);
+  const check = async (key: string) => {
+    const result = await checkKey(o.vendor, key, fetchFn);
+    const problem = "error" in result || result.org === undefined ? undefined : o.orgProblem?.(result.org);
+    return problem === undefined ? result : { error: problem };
+  };
+  let found: Awaited<ReturnType<typeof check>> | undefined;
   let reuse = false;
   const stored = await storedKey(service, sys);
   if (stored !== undefined) {
-    const problem = await io.task(
+    const result = await io.task(
       "Checking the stored key",
       () => check(stored),
-      (p) => (p === undefined ? "The stored key works" : "The stored key does not work"),
+      (r) => ("error" in r ? "The stored key does not work" : "The stored key works"),
     );
-    if (problem === undefined) {
+    if ("error" in result) {
+      io.log("warn", `${result.error} Paste a new one.`);
+    } else {
+      found = result;
       reuse =
         (await io.select(
           `A key for ${o.poolId} is already in ${store}.`,
@@ -1281,34 +1286,29 @@ async function askKey(
           ],
           "use",
         )) === "use";
-    } else {
-      io.log("warn", `${problem} Paste a new one.`);
     }
   }
   let key = "";
   while (!reuse) {
-    key = await io.secret(`Paste ${o.subject}'s API key`, {
-      detail: `${
-        o.vendor === "anthropic"
-          ? `Create it at ${KEY_SITE.anthropic} with ${o.subject} selected.`
-          : `Create it at ${KEY_SITE.gemini} in the project that bills ${o.subject}.`
-      } Input is hidden. Enter alone skips this pool.`,
-    });
+    key = await io.secret(`Paste ${o.subject}'s API key`, { detail: o.keyDetail });
     if (key === "") {
       io.log("warn", `No key; no pool written for ${o.subject}.`);
       return undefined;
     }
     const pasted = key;
     // check() refuses a value that is not key-shaped without sending it; the prompt then reopens empty.
-    const problem = !KEY_SHAPE[o.vendor].test(pasted)
+    const result = !KEY_SHAPE[o.vendor].test(pasted)
       ? await check(pasted)
       : await io.task(
           "Checking the key",
           () => check(pasted),
-          (p) => (p === undefined ? "The key works" : "The key was not accepted"),
+          (r) => ("error" in r ? "The key was not accepted" : "The key works"),
         );
-    if (problem === undefined) break;
-    io.log("warn", problem);
+    if (!("error" in result)) {
+      found = result;
+      break;
+    }
+    io.log("warn", result.error);
   }
   const confirmed = await io.text(o.title, { detail: o.detail, placeholder: "no" });
   if (confirmed.toLowerCase() !== "yes") {
@@ -1322,7 +1322,7 @@ async function askKey(
       () => `Stored the key in ${store} as ${service}`,
     );
   }
-  return readCommand(sys.platform, service);
+  return { keyCommand: readCommand(sys.platform, service), ...found };
 }
 
 /** Deletes a pool's key when schmear stored it (`ownKey`), and says what became of the key either way. */
@@ -1354,316 +1354,272 @@ function creditsOwner(arg: string): { agent: "claude" | "agy"; account: string }
   return { agent: instance.agent, account: instance.account };
 }
 
+// Google AI plans' monthly Developer Program credit (docs/research/api-credits.md).
+const GOOGLE_PLANS = [
+  { value: "pro", label: "Pro", usd: 10 },
+  { value: "ultra-5x", label: "Ultra 5x", usd: 40 },
+  { value: "ultra-20x", label: "Ultra 20x", usd: 100 },
+];
+
+type PoolOwner =
+  | { agent: "claude" | "agy"; account: string; plan?: string; apiOnly?: undefined }
+  | { agent: "claude"; account: string; apiOnly: true };
+
+/** Asks for `owner`'s API key and writes its credit pool (§13); needs no session. */
+async function addPool(
+  io: InitIO,
+  owner: PoolOwner,
+  ctx: { fetchFn: typeof fetch; sys: Sys },
+): Promise<void> {
+  const prior = await readConfig();
+  // Entries whose id is no credit pool (the 0.4 shape) are dropped on this write.
+  const credits: Record<string, CreditPoolConfig> = Object.fromEntries(
+    Object.entries(prior.credits ?? {}).filter(([id]) => parseCreditPool(id)),
+  );
+  const claude = owner.agent === "claude";
+  const id = keyId(claude ? "claude-credits" : "gemini-credits", owner.account);
+  const subject = instanceId(owner.agent, owner.account);
+  const vendor: SessionVendor = claude ? "claude" : "google";
+  const sessions = Object.entries(await readSessions(vendor));
+  let pool: CreditPoolConfig;
+  if (claude) {
+    const grantUsd = owner.apiOnly ? undefined : planCredits(owner.plan);
+    const key = await askKey(
+      io,
+      {
+        vendor: "anthropic",
+        poolId: id,
+        name: owner.account,
+        subject,
+        keyDetail: `Create it at ${KEY_SITE.anthropic} in ${owner.apiOnly ? "the Console org to spend" : "the Console org this plan's API credits are linked to (claude.ai Settings > Billing > API credits)"}. Input is hidden. Enter alone skips.`,
+        title: "Type yes to confirm auto-reload is off",
+        detail:
+          "Spend this org's whole credit balance, purchased credits included, down to 2%. schmear can check auto-reload only while a Console session reads the org; keep it off at platform.claude.com/settings/billing, or Anthropic bills your card past the balance.",
+        orgProblem: (org) => {
+          const spent = Object.entries(credits).find(([, p]) => p.org?.toLowerCase() === org)?.[0];
+          return spent === undefined ? undefined : `This key's org ${org} is spent by ${spent} already.`;
+        },
+      },
+      ctx.fetchFn,
+      ctx.sys,
+    );
+    if (!key) return;
+    pool = {
+      org: key.org as string,
+      keyCommand: key.keyCommand,
+      overageOff: true,
+      ...(grantUsd === undefined ? {} : { grantUsd }),
+    };
+  } else {
+    const plan = await io.select(
+      `Which Google AI plan does ${subject} have?`,
+      [
+        ...GOOGLE_PLANS.map(({ value, label, usd }) => ({ value, label: `${label} $${usd}` })),
+        { value: "skip", label: "Skip" },
+      ],
+      "skip",
+    );
+    const grantUsd = GOOGLE_PLANS.find((p) => p.value === plan)?.usd;
+    if (grantUsd === undefined) {
+      io.log("warn", `No plan; no pool written for ${subject}.`);
+      return;
+    }
+    const billingAccount =
+      sessions.length > 0 ? await pickBilling(io, sessions, credits, ctx.fetchFn) : undefined;
+    const key = await askKey(
+      io,
+      {
+        vendor: "gemini",
+        poolId: id,
+        name: owner.account,
+        subject,
+        keyDetail: `Create it at ${KEY_SITE.gemini} in a project billed to the billing account your Developer Program credit is applied to (me.developers.google.com/benefits). Input is hidden. Enter alone skips.`,
+        title: "Type yes to confirm the Gemini API key and billing account",
+        detail:
+          "Spend this credit down to 2% through Antigravity on your Gemini API key. schmear reads the monthly credit from a Google session, or estimates it without one; it cannot see your AI Studio prepaid balance, and a run has no spend limit, so it can spend past the credit into that balance before Google stops at zero; whether runs draw the credit before that balance is not yet verified. Keep that balance small, keep auto-reload off, and confirm this key's project bills to the billing account your credit is applied to. Credit runs do not load your Antigravity settings, MCP servers or skills.",
+      },
+      ctx.fetchFn,
+      ctx.sys,
+    );
+    if (!key) return;
+    pool = {
+      keyCommand: key.keyCommand,
+      overageOff: true,
+      grantUsd,
+      ...(billingAccount === undefined ? {} : { billingAccount }),
+    };
+  }
+  await writeIfChanged(
+    configPath(),
+    `${JSON.stringify({ ...prior, credits: { ...credits, [id]: pool } }, null, 2)}\n`,
+  );
+  const login = creditLogin(
+    id,
+    consentedAccounts(prior, new Map(), owner.agent).map(({ account }) => instanceId(owner.agent, account)),
+  );
+  io.log(
+    "ok",
+    claude
+      ? `Added ${id}. It runs under ${login} (that login's CLI, settings and MCP servers) and bills only this org's API key. Edit "credits" in ${paint(io.color, "dim", tilde(configPath()))} to cap a task with taskCapUsd.`
+      : `Added ${id}. It runs under ${login} in its own Antigravity home and bills only this Gemini API key.`,
+  );
+  if (sessions.length > 0) return;
+  io.log(
+    "info",
+    pool.grantUsd === undefined
+      ? "It routes once a Console session reads its org: schmear credits login claude."
+      : `Its balance is estimated from the $${pool.grantUsd} monthly grant until a session reads it (optional: schmear credits login ${vendor}).`,
+  );
+}
+
+/** The billing account a stored Google session shows a USD credit applied to that no pool spends, or undefined. */
+async function pickBilling(
+  io: InitIO,
+  sessions: [string, string][],
+  credits: Record<string, CreditPoolConfig>,
+  fetchFn: typeof fetch,
+): Promise<string | undefined> {
+  const { rows, errors } = await io.task(
+    "Reading your Google credits",
+    async () => {
+      const rows = new Map<string, { email: string; credit: Credit; billing: string }>();
+      const errors: string[] = [];
+      for (const [label, cookie] of sessions) {
+        try {
+          for (const { email, credit } of await googleAccounts(cookie, fetchFn, label)) {
+            const billing = typeof credit === "object" ? credit.billing : undefined;
+            if (typeof credit !== "object" || billing === undefined || rows.has(billing)) continue;
+            if (credit.currency === "USD") rows.set(billing, { email, credit, billing });
+            else errors.push(`billing account ${billing}: ${nonUsd(credit.currency)}`);
+          }
+        } catch (err) {
+          errors.push(sessionProblem(label, err));
+        }
+      }
+      return { rows: [...rows.values()], errors };
+    },
+    ({ rows }) => `Found ${rows.length} Google credit${rows.length === 1 ? "" : "s"}`,
+  );
+  for (const error of errors) io.log("warn", error);
+  const open = rows.filter(
+    ({ billing }) => !Object.values(credits).some((p) => p.billingAccount === billing),
+  );
+  const [first] = open;
+  if (!first) return undefined;
+  const pick = await io.select(
+    "Which billing account is its credit applied to?",
+    [
+      ...open.map(({ email, credit, billing }) => ({
+        value: billing,
+        label: billing,
+        hint: `${email} · ${amount(credit.remaining, credit.currency)} of ${amount(credit.granted, credit.currency)}`,
+      })),
+      { value: "skip", label: "Skip" },
+    ],
+    first.billing,
+  );
+  return pick === "skip" ? undefined : pick;
+}
+
+const API_ONLY = "api-only";
+
 async function runCreditsWizard(
   io: InitIO,
   adapters: Record<AgentId, AgentAdapter>,
   fetchFn: typeof fetch,
   arg: string | undefined,
   sys: Sys,
-  cookies?: ImportDeps["cookies"],
 ): Promise<string> {
   const target = arg === undefined ? undefined : creditsOwner(arg);
-  const only = target?.agent === "claude" ? target.account : undefined;
-  const agyOnly = target?.agent === "agy" ? target.account : undefined;
   const prior = await readConfig();
   if (!Object.values(prior.agents).some((e) => e.consent)) {
     throw new Error("No subscriptions set up yet; run schmear init first.");
   }
-  // Entries whose id is no credit pool (the 0.4 shape) are dropped on the first write.
-  let credits: Record<string, CreditPoolConfig> = Object.fromEntries(
-    Object.entries(prior.credits ?? {}).filter(([id]) => parseCreditPool(id)),
-  );
-  const save = async (id: string, pool: CreditPoolConfig) => {
-    credits = { ...credits, [id]: pool };
-    await writeIfChanged(configPath(), `${JSON.stringify({ ...prior, credits }, null, 2)}\n`);
-  };
-  // The pool that spends an org or billing account already.
-  const poolOf = (field: "org" | "billingAccount", id: string) =>
-    Object.entries(credits).find(([, pool]) => isRecord(pool) && pool[field] === id)?.[0];
-  const agyConsented = consentedAccounts(prior, new Map(), "agy").length > 0;
-  // With none stored, §3.1 runs inline; what it stores is read back so the wizard continues to the orgs.
-  const sessionsOf = async (vendor: SessionVendor) => {
-    let sessions = Object.entries(await readSessions(vendor));
-    if (sessions.length === 0 && (await importSessions(io, vendor, {}, { fetchFn, sys, cookies })).length > 0)
-      sessions = Object.entries(await readSessions(vendor));
-    return sessions;
-  };
-  /** The login a new pool runs under. */
-  const loginOf = (id: string, agent: AgentId) =>
-    creditLogin(
-      id,
-      consentedAccounts(prior, new Map(), agent).map(({ account }) => instanceId(agent, account)),
-    );
+  const ctx = { fetchFn, sys };
+  const agys = consentedAccounts(prior, new Map(), "agy");
+  const pooled = async (key: CreditKey, account: string) =>
+    keyId(key, account) in ((await readConfig()).credits ?? {});
 
-  const claudeOrgs = async (): Promise<string> => {
-    if (consentedAccounts(prior, new Map(), "claude").length === 0) {
-      throw new Error("Claude Code is not set up in schmear; run schmear init and tick a Claude account.");
-    }
-    const sessions = await sessionsOf("claude");
-    if (sessions.length === 0) return "Nothing to add.";
-    const consented = await claudePlans(prior, adapters.claude);
-    const eligible = () =>
-      consented.filter(
-        ({ account, plan }) =>
-          planCredits(plan) !== undefined && !(keyId("claude-credits", account) in credits),
-      );
-    if (only !== undefined) {
-      const owner = consented.find((a) => a.account === only);
-      if (!owner) throw new Error(`claude@${only} is not a consented account`);
-      if (owner.plan === undefined)
-        throw new Error(`could not read claude@${only}'s plan; check \`claude auth status\``);
-      if (planCredits(owner.plan) === undefined)
-        throw new Error(`claude@${only}'s plan includes no API credits`);
-      if (keyId("claude-credits", only) in credits)
-        throw new Error(`claude@${only} owns ${keyId("claude-credits", only)} already`);
-    }
-    const { rows, errors } = await io.task(
-      "Reading your Console orgs",
-      async () => {
-        const rows = new Map<string, { org: ConsoleOrg; balance: VendorBalance; label: string }>();
-        const errors: string[] = [];
-        for (const [label, cookie] of sessions) {
-          try {
-            for (const row of await orgBalances(cookie, fetchFn, label))
-              if (!rows.has(row.org.id)) rows.set(row.org.id, { ...row, label });
-          } catch (err) {
-            errors.push(sessionProblem(label, err));
-          }
-        }
-        return { rows: [...rows.values()], errors };
-      },
-      ({ rows }) => `Found ${rows.length} Console org${rows.length === 1 ? "" : "s"}`,
-    );
-    if (rows.length === 0) throw new Error(errors.join(" "));
-    for (const error of errors) io.log("warn", error);
-
-    // Which session read an org only helps when there is more than one to tell apart.
-    const named = sessions.length >= 2;
-    for (const { org, balance, label } of rows) {
-      const pool = poolOf("org", org.id);
-      logOrg(io, org, balance, pool ? `spent by ${pool}` : "no pool", named ? label : undefined);
-    }
-
-    const declined = new Set<string>();
-    for (;;) {
-      // An org with auto-reload is refused: its row above shows why.
-      const open = rows.filter(
-        ({ org, balance }) => poolOf("org", org.id) === undefined && !autoReloadOn(balance),
-      );
-      if (open.length === 0) break;
-      const pick = await io.select(
-        "Spend an org's API credit?",
-        [
-          ...open.map(({ org, balance, label }) => ({
-            value: org.id,
-            label: named ? `${org.name} (session ${label})` : org.name,
-            hint: "error" in balance ? "balance unreadable" : formatUsd(balance.usd),
-          })),
-          { value: "done", label: "Done" },
-        ],
-        open.find(({ org }) => !declined.has(org.id))?.org.id ?? "done",
-      );
-      const row = open.find(({ org }) => org.id === pick);
-      if (!row) break;
-      const owner = only ?? (await pickOwner(io, eligible()));
-      const name =
-        owner ??
-        (await io.text("Pool name", {
-          detail: `The pool spends org ${row.org.name} as claude-credits@<name>.`,
-          initial: slug(row.org.name),
-          validate: (v) => {
-            if (!parseCreditPool(keyId("claude-credits", v)))
-              return 'use lowercase letters, digits and "-", up to 32';
-            if (eligible().some((a) => a.account === v))
-              return `that name belongs to claude@${v}; pick it above`;
-            if (consented.some((a) => a.account === v))
-              return `that name belongs to claude@${v}; pick another name`;
-            return keyId("claude-credits", v) in credits
-              ? `${keyId("claude-credits", v)} already exists`
-              : undefined;
-          },
-        }));
-      const id = keyId("claude-credits", name);
-      const keyCommand = await askKey(
-        io,
-        {
-          vendor: "anthropic",
-          poolId: id,
-          name,
-          subject: row.org.name,
-          org: row.org,
-          title: "Type yes to confirm auto-reload is off",
-          detail:
-            "Spend this org's whole credit balance, purchased credits included, down to 2%. schmear checks auto-reload on every balance read and skips the org while it is on; keep it off at platform.claude.com/settings/billing, or Anthropic bills your card past the balance.",
-        },
-        fetchFn,
-        sys,
-      );
-      if (!keyCommand) {
-        declined.add(row.org.id);
-        continue;
-      }
-      await save(id, { org: row.org.id, keyCommand, overageOff: true });
-      io.log(
-        "ok",
-        `Added ${id}. It runs under ${loginOf(id, "claude")} (that login's CLI, settings and MCP servers) and bills only this org's API key. Edit "credits" in ${paint(io.color, "dim", tilde(configPath()))} to cap a task with taskCapUsd.`,
-      );
-      if (only !== undefined) break;
-    }
-    return "Ready.";
-  };
-
-  const googleCredits = async (): Promise<string> => {
-    if (!agyConsented) {
+  if (target?.agent === "agy") {
+    if (agys.length === 0) {
       throw new Error(
         "Antigravity is not set up in schmear; run schmear init and tick an Antigravity account.",
       );
     }
-    if (agyOnly !== undefined) {
-      if (!consentedAccounts(prior, new Map(), "agy").some((a) => a.account === agyOnly))
-        throw new Error(`agy@${agyOnly} is not a consented account`);
-      if (keyId("gemini-credits", agyOnly) in credits)
-        throw new Error(`agy@${agyOnly} owns ${keyId("gemini-credits", agyOnly)} already`);
-    }
-    const sessions = await sessionsOf("google");
-    if (sessions.length === 0) return "Nothing to add.";
-    const { rows, errors } = await io.task(
-      "Reading your Google credits",
-      async () => {
-        const rows = new Map<string, { email: string; credit: Credit; billing: string }>();
-        const errors: string[] = [];
-        for (const [label, cookie] of sessions) {
-          try {
-            for (const { email, credit } of await googleAccounts(cookie, fetchFn, label)) {
-              const billing = typeof credit === "object" ? credit.billing : undefined;
-              if (typeof credit !== "object" || billing === undefined || rows.has(billing)) continue;
-              if (credit.currency === "USD") rows.set(billing, { email, credit, billing });
-              else errors.push(`billing account ${billing}: ${nonUsd(credit.currency)}`);
-            }
-          } catch (err) {
-            errors.push(sessionProblem(label, err));
-          }
-        }
-        return { rows: [...rows.values()], errors };
-      },
-      ({ rows }) => `Found ${rows.length} Google credit${rows.length === 1 ? "" : "s"}`,
-    );
-    if (rows.length === 0) {
-      if (errors.length > 0) throw new Error(errors.join(" "));
-      io.log(
-        "info",
-        "No Google credit is applied to a billing account. Apply it at me.developers.google.com/benefits.",
-      );
-      return "Nothing to add.";
-    }
-    for (const error of errors) io.log("warn", error);
-    for (const { email, credit, billing } of rows) {
-      const pool = poolOf("billingAccount", billing);
-      logGoogle(io, { email, credit }, pool ? `spent by ${pool}` : "no pool");
-    }
-
-    const declined = new Set<string>();
-    for (;;) {
-      const open = rows.filter(({ billing }) => poolOf("billingAccount", billing) === undefined);
-      if (open.length === 0) break;
-      const owners = consentedAccounts(prior, new Map(), "agy").filter(
-        ({ account }) =>
-          (agyOnly === undefined || account === agyOnly) && !(keyId("gemini-credits", account) in credits),
-      );
-      const [first] = owners;
-      if (!first) {
-        io.log("info", "Every consented Antigravity account owns a gemini-credits pool already.");
-        break;
-      }
-      const pick = await io.select(
-        "Spend a Google credit?",
-        [
-          ...open.map(({ email, credit, billing }) => ({
-            value: billing,
-            label: billing,
-            hint: `${email} · ${amount(credit.remaining, credit.currency)} of ${amount(credit.granted, credit.currency)}`,
-          })),
-          { value: "done", label: "Done" },
-        ],
-        open.find(({ billing }) => !declined.has(billing))?.billing ?? "done",
-      );
-      const row = open.find(({ billing }) => billing === pick);
-      if (!row) break;
-      const owner = await io.select(
-        "Which account should spend it? Its tasks run under that account's CLI login.",
-        owners.map(({ account }) => ({ value: `agy@${account}`, label: `agy@${account}` })),
-        `agy@${first.account}`,
-      );
-      const name = owner.slice("agy@".length);
-      const id = keyId("gemini-credits", name);
-      const keyCommand = await askKey(
-        io,
-        {
-          vendor: "gemini",
-          poolId: id,
-          name,
-          subject: row.billing,
-          title: "Type yes to confirm the Gemini API key and billing account",
-          detail: `Spend this credit down to 2% through Antigravity on your Gemini API key. schmear reads the monthly credit from your Google session; it cannot see your AI Studio prepaid balance, and a run has no spend limit, so it can spend past the credit into that balance before Google stops at zero; whether runs draw the credit before that balance is not yet verified. Keep that balance small, keep auto-reload off, and confirm this key's project bills to ${row.billing}. Credit runs do not load your Antigravity settings, MCP servers or skills.`,
-        },
-        fetchFn,
-        sys,
-      );
-      if (!keyCommand) {
-        declined.add(row.billing);
-        continue;
-      }
-      await save(id, { keyCommand, overageOff: true, billingAccount: row.billing });
-      io.log(
-        "ok",
-        `Added ${id}. It runs under ${loginOf(id, "agy")} in its own Antigravity home and bills only this Gemini API key.`,
-      );
-      if (agyOnly !== undefined) break;
-    }
+    if (!agys.some((a) => a.account === target.account))
+      throw new Error(`agy@${target.account} is not a consented account`);
+    if (await pooled("gemini-credits", target.account))
+      throw new Error(`agy@${target.account} owns ${keyId("gemini-credits", target.account)} already`);
+    await addPool(io, target, ctx);
     return "Ready.";
-  };
-
-  if (target !== undefined) return target.agent === "agy" ? googleCredits() : claudeOrgs();
-  const claudeConsented = consentedAccounts(prior, new Map(), "claude").length > 0;
-  if (agyConsented && !claudeConsented) return googleCredits();
-  if (!agyConsented) return claudeOrgs();
+  }
+  const claudes = await claudePlans(prior, adapters.claude);
+  if (target !== undefined) {
+    if (claudes.length === 0) {
+      throw new Error("Claude Code is not set up in schmear; run schmear init and tick a Claude account.");
+    }
+    const { account } = target;
+    const owner = claudes.find((a) => a.account === account);
+    if (!owner) throw new Error(`claude@${account} is not a consented account`);
+    if (owner.plan === undefined)
+      throw new Error(`could not read claude@${account}'s plan; check \`claude auth status\``);
+    if (planCredits(owner.plan) === undefined)
+      throw new Error(`claude@${account}'s plan includes no API credits`);
+    if (await pooled("claude-credits", account))
+      throw new Error(`claude@${account} owns ${keyId("claude-credits", account)} already`);
+    await addPool(io, { agent: "claude", ...owner }, ctx);
+    return "Ready.";
+  }
   for (;;) {
-    const has = (prefix: string) => Object.keys(credits).some((id) => id.startsWith(prefix));
+    const credits = (await readConfig()).credits ?? {};
+    const free = (key: CreditKey, account: string) => !(keyId(key, account) in credits);
+    const eligible = [
+      ...claudes.flatMap(({ account, plan }) =>
+        planCredits(plan) !== undefined && free("claude-credits", account)
+          ? [
+              {
+                value: `claude@${account}`,
+                label: `claude@${account} · ${planName(plan as string)} · $${planCredits(plan)} / month`,
+                owner: { agent: "claude" as const, account, plan },
+              },
+            ]
+          : [],
+      ),
+      ...agys.flatMap(({ account }) =>
+        free("gemini-credits", account)
+          ? [{ value: `agy@${account}`, label: `agy@${account}`, owner: { agent: "agy" as const, account } }]
+          : [],
+      ),
+    ];
     const pick = await io.select(
-      "What do you want to add?",
+      "Add API credits for which account?",
       [
-        { value: "claude", label: "Claude Console orgs" },
-        { value: "google", label: "Google credits" },
+        ...eligible.map(({ value, label }) => ({ value, label })),
+        ...(claudes.length > 0 ? [{ value: API_ONLY, label: "API-only Claude org (name it)" }] : []),
         { value: "done", label: "Done" },
       ],
-      !has("claude-credits@") ? "claude" : !has("gemini-credits@") ? "google" : "done",
+      eligible[0]?.value ?? "done",
     );
     if (pick === "done") return "Ready.";
-    await (pick === "claude" ? claudeOrgs() : googleCredits());
+    const picked = eligible.find((e) => e.value === pick);
+    if (picked) {
+      await addPool(io, picked.owner, ctx);
+      continue;
+    }
+    const name = await io.text("Pool name", {
+      detail: "The pool spends its org as claude-credits@<name>.",
+      validate: (v) => {
+        if (!parseCreditPool(keyId("claude-credits", v)))
+          return 'use lowercase letters, digits and "-", up to 32';
+        if (eligible.some((e) => e.value === `claude@${v}`))
+          return `that name belongs to claude@${v}; pick it above`;
+        if (claudes.some((a) => a.account === v))
+          return `that name belongs to claude@${v}; pick another name`;
+        return free("claude-credits", v) ? undefined : `${keyId("claude-credits", v)} already exists`;
+      },
+    });
+    await addPool(io, { agent: "claude", account: name, apiOnly: true }, ctx);
   }
-}
-
-const API_ONLY = "api-only";
-
-/** The account that owns the new pool, or undefined for an API-only pool; with no eligible account there is nothing to select. */
-async function pickOwner(
-  io: InitIO,
-  accounts: { account: string; plan?: string }[],
-): Promise<string | undefined> {
-  const [first] = accounts;
-  if (!first) return undefined;
-  const pick = await io.select(
-    "Which account should spend it? Its tasks run under that account's CLI login.",
-    [
-      ...accounts.map(({ account, plan }) => ({
-        value: `claude@${account}`,
-        label: `claude@${account} · ${planName(plan as string)} · $${planCredits(plan)} / month`,
-      })),
-      { value: API_ONLY, label: "API-only (name it)" },
-    ],
-    `claude@${first.account}`,
-  );
-  return pick === API_ONLY ? undefined : pick.slice("claude@".length);
 }
 
 async function run(bin: string, args: string[]): Promise<{ ok: boolean; output: string }> {

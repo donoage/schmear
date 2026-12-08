@@ -66,10 +66,10 @@ describe("checkKey", () => {
   for (const [name, res, want] of anthropic) {
     it(`Anthropic: ${name}`, async () => {
       const calls: Call[] = [];
-      const problem = await checkKey("anthropic", KEY, fakeFetch(res, calls), ORG);
-      if (want) assert.match(problem ?? "", want);
-      else assert.equal(problem, undefined);
-      assert.ok(!problem?.includes(KEY));
+      const result = await checkKey("anthropic", KEY, fakeFetch(res, calls), ORG);
+      if (want) assert.match("error" in result ? result.error : "", want);
+      else assert.deepEqual(result, { org: ORG.id });
+      assert.ok(!JSON.stringify(result).includes(KEY));
       assert.equal(calls.length, 1);
       const call = calls[0] as Call;
       assert.equal(call.url, "https://api.anthropic.com/v1/models?limit=1");
@@ -100,10 +100,10 @@ describe("checkKey", () => {
   for (const [name, res, want] of gemini) {
     it(`Gemini: ${name}`, async () => {
       const calls: Call[] = [];
-      const problem = await checkKey("gemini", GEMINI, fakeFetch(res, calls));
-      if (want) assert.match(problem ?? "", want);
-      else assert.equal(problem, undefined);
-      assert.ok(!problem?.includes(GEMINI));
+      const result = await checkKey("gemini", GEMINI, fakeFetch(res, calls));
+      if (want) assert.match("error" in result ? result.error : "", want);
+      else assert.deepEqual(result, {});
+      assert.ok(!JSON.stringify(result).includes(GEMINI));
       const call = calls[0] as Call;
       assert.equal(call.url, "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1");
       assert.equal(call.init.redirect, "manual");
@@ -111,17 +111,26 @@ describe("checkKey", () => {
     });
   }
 
+  it("Anthropic without an org: names the key's org, lowercased, and needs the header", async () => {
+    const named = status(200, { "anthropic-organization-id": OTHER.toUpperCase() });
+    assert.deepEqual(await checkKey("anthropic", KEY, fakeFetch(named, [])), { org: OTHER });
+    const unnamed = await checkKey("anthropic", KEY, fakeFetch(status(200), []));
+    assert.match(
+      "error" in unnamed ? unnamed.error : "",
+      /^Anthropic did not say which organization owns this key/,
+    );
+  });
+
   it("refuses a key failing its vendor's shape without sending it", async () => {
     const calls: Call[] = [];
     const bad = `${KEY}\r\nx`;
-    assert.equal(
-      await checkKey("anthropic", bad, fakeFetch(status(200), calls), ORG),
-      "That is not an Anthropic API key (sk-ant-…, not a session cookie or login token); copy the key itself.",
-    );
-    assert.equal(
-      await checkKey("gemini", KEY, fakeFetch(status(200), calls)),
-      "That is not a Gemini API key (they start with AIza or AQ.); copy the key itself.",
-    );
+    assert.deepEqual(await checkKey("anthropic", bad, fakeFetch(status(200), calls), ORG), {
+      error:
+        "That is not an Anthropic API key (sk-ant-…, not a session cookie or login token); copy the key itself.",
+    });
+    assert.deepEqual(await checkKey("gemini", KEY, fakeFetch(status(200), calls)), {
+      error: "That is not a Gemini API key (they start with AIza or AQ.); copy the key itself.",
+    });
     assert.equal(calls.length, 0);
   });
 });

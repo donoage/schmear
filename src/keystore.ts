@@ -53,17 +53,17 @@ export function ownKey(poolId: string, keyCommand: unknown, platform: NodeJS.Pla
     : undefined;
 }
 
-/** undefined: the key works (and, for Anthropic, belongs to `org`). Otherwise a §3.4 problem. */
+/** `{ error }`: a §3.4 problem. Otherwise the key works (and belongs to `org` when given); for Anthropic, `org` is its owning org's id, lowercased. */
 export async function checkKey(
   vendor: KeyVendor,
   key: string,
   fetchFn: typeof fetch,
   org?: ConsoleOrg,
-): Promise<string | undefined> {
+): Promise<{ error: string } | { org?: string }> {
   // A stored key read back for reuse is checked here too: fetch quotes a header value it rejects.
   if (!KEY_SHAPE[vendor].test(key)) {
     const problem = keyShapeProblem(vendor);
-    return `${problem[0]?.toUpperCase()}${problem.slice(1)}.`;
+    return { error: `${problem[0]?.toUpperCase()}${problem.slice(1)}.` };
   }
   const anthropic = vendor === "anthropic";
   const who = anthropic ? "Anthropic" : "Google";
@@ -83,30 +83,41 @@ export async function checkKey(
       },
     );
   } catch (err) {
-    return `Could not reach ${who} to check the key: ${errorMessage(err)}`;
+    return { error: `Could not reach ${who} to check the key: ${errorMessage(err)}` };
   }
   if (anthropic) {
     if (res.status === 401) {
-      return "Anthropic rejected this key (HTTP 401): it is mistyped, revoked or expired. Copy a key from platform.claude.com/settings/keys.";
+      return {
+        error:
+          "Anthropic rejected this key (HTTP 401): it is mistyped, revoked or expired. Copy a key from platform.claude.com/settings/keys.",
+      };
     }
     if (res.status === 400) {
-      return "Anthropic refused this key (HTTP 400). A key that is not scoped to a workspace cannot run Claude Code; create a workspace key at platform.claude.com/settings/keys.";
+      return {
+        error:
+          "Anthropic refused this key (HTTP 400). A key that is not scoped to a workspace cannot run Claude Code; create a workspace key at platform.claude.com/settings/keys.",
+      };
     }
     if (res.status !== 200)
-      return `Anthropic returned HTTP ${res.status} for the key check. Try again later.`;
-    if (!org) return undefined;
-    const owner = res.headers.get("anthropic-organization-id");
+      return { error: `Anthropic returned HTTP ${res.status} for the key check. Try again later.` };
+    const owner = res.headers.get("anthropic-organization-id")?.toLowerCase();
     if (!owner)
-      return "Anthropic did not say which organization owns this key; update schmear or report this.";
-    return owner.toLowerCase() === org.id.toLowerCase()
-      ? undefined
-      : `This key belongs to another organization (${owner}), not ${org.name} (${org.id}). In the Console, switch to ${org.name}, create a key there and paste that one.`;
+      return {
+        error: "Anthropic did not say which organization owns this key; update schmear or report this.",
+      };
+    return !org || owner === org.id.toLowerCase()
+      ? { org: owner }
+      : {
+          error: `This key belongs to another organization (${owner}), not ${org.name} (${org.id}). In the Console, switch to ${org.name}, create a key there and paste that one.`,
+        };
   }
-  if (res.status === 200) return undefined;
+  if (res.status === 200) return {};
   if (res.status === 400 || res.status === 401 || res.status === 403) {
-    return `Google rejected this key (HTTP ${res.status}). Copy a key from aistudio.google.com/apikey.`;
+    return {
+      error: `Google rejected this key (HTTP ${res.status}). Copy a key from aistudio.google.com/apikey.`,
+    };
   }
-  return `Google returned HTTP ${res.status} for the key check. Try again later.`;
+  return { error: `Google returned HTTP ${res.status} for the key check. Try again later.` };
 }
 
 /** What `readCommand` prints, or undefined when it exits non-zero or prints nothing. Throws the secret-tool message when it cannot start. */

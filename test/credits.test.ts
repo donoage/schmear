@@ -39,6 +39,7 @@ import type {
   TaskResult,
   UsageReading,
 } from "../src/types.ts";
+import { formatDate } from "../src/view.ts";
 import { type FakeAgentLog, type FakeAgentScript, fakeBin, writeFakeAdapters } from "./fake-agent.ts";
 
 process.env.XDG_DATA_HOME = mkdtempSync(join(tmpdir(), "schmear-data-"));
@@ -62,7 +63,7 @@ const task = (
   kind,
   usd,
 });
-const balance = (at: number, usd: number, floorUsd: number): LedgerLine => ({
+const balance = (at: number, usd: number, floorUsd: number): Extract<LedgerLine, { kind: "balance" }> => ({
   at,
   kind: "balance",
   usd,
@@ -89,6 +90,7 @@ interface Vendor {
       currency?: string;
       purchased?: number;
       spent?: number;
+      autoReload?: unknown;
     }
   >;
   calls: string[];
@@ -133,6 +135,7 @@ function fakeFetch(input: string | URL | Request, init: RequestInit = {}): Promi
         }),
     amount: Math.round(c.usd * 100),
     currency: c.currency ?? "USD",
+    ...(c.autoReload === undefined ? {} : { auto_reload_settings: c.autoReload }),
     promo_tranches:
       c.granted > 0
         ? [
@@ -291,15 +294,26 @@ describe("newBase", () => {
     warnings: [],
     ...(tranche !== undefined ? { tranche } : {}),
   });
+  type Line = Extract<LedgerLine, { kind: "balance" }>;
   const last = (tranche?: string) =>
-    ({ ...balance(0, 100, 2), ...(tranche !== undefined ? { tranche } : {}) }) as Extract<
-      LedgerLine,
-      { kind: "balance" }
-    >;
+    ({
+      ...balance(0, 100, 2),
+      ...(tranche !== undefined ? { tranche } : {}),
+      grantedUsd: 100,
+      resetsAt: null,
+    }) as Line;
 
   it("equal amounts with a new tranche start a new base that clears exhausted and drops older settles", async () => {
     const line = newBase(last("2026-10"), read(100, 2, "2026-11"), 1);
-    assert.deepEqual(line, { at: 1, kind: "balance", usd: 100, floorUsd: 2, tranche: "2026-11" });
+    assert.deepEqual(line, {
+      at: 1,
+      kind: "balance",
+      usd: 100,
+      floorUsd: 2,
+      tranche: "2026-11",
+      grantedUsd: 100,
+      resetsAt: null,
+    });
     const lines = [{ ...last("2026-10") }, task(0, "a", "settle", 30), task(0, "x", "exhausted", 0)];
     assert.equal(replay(lines).left, 0);
     assert.deepEqual(replay([...lines, line as LedgerLine]), {
@@ -321,13 +335,38 @@ describe("newBase", () => {
   });
 
   it("a changed amount appends a line, carrying no tranche when the read has none", () => {
-    assert.deepEqual(newBase(last("2026-10"), read(80, 2), 1), {
+    const line = { at: 1, kind: "balance", usd: 80, floorUsd: 2, grantedUsd: 100, resetsAt: null };
+    assert.deepEqual(newBase(last("2026-10"), read(80, 2), 1), line);
+    assert.deepEqual(newBase(undefined, read(100, 2), 1), { ...line, usd: 100 });
+  });
+
+  it("equal amounts still replace a line without the whole read, an estimate, or another expiry", () => {
+    const { grantedUsd: _, resetsAt: __, ...old } = last();
+    const full = {
+      ...read(100, 2),
+      window: { resetsAt: 5 },
+      expiring: { usd: 100, grantedUsd: 100 },
+      name: "org",
+    };
+    assert.deepEqual(newBase(old as Line, read(100, 2), 1), {
       at: 1,
       kind: "balance",
-      usd: 80,
+      usd: 100,
       floorUsd: 2,
+      grantedUsd: 100,
+      resetsAt: null,
     });
-    assert.deepEqual(newBase(undefined, read(100, 2), 1), { at: 1, kind: "balance", usd: 100, floorUsd: 2 });
+    assert.ok(newBase({ ...last(), estimated: true }, read(100, 2), 1));
+    assert.deepEqual(newBase(last(), full, 1), {
+      at: 1,
+      kind: "balance",
+      usd: 100,
+      floorUsd: 2,
+      grantedUsd: 100,
+      resetsAt: 5,
+      expiring: { usd: 100, grantedUsd: 100 },
+      name: "org",
+    });
   });
 });
 
@@ -368,6 +407,9 @@ describe("parseCredits", () => {
         "claude-credits@open": { ...POOL, overageOff: false },
         "claude-credits@noorg": { ...POOL, org: undefined },
         "claude-credits@cap": { ...POOL, taskCapUsd: 0 },
+        "claude-credits@nogrant": { ...POOL, grantUsd: 0 },
+        "claude-credits@textgrant": { ...POOL, grantUsd: "100" },
+        "claude-credits@infgrant": { ...POOL, grantUsd: Number.POSITIVE_INFINITY },
       },
       ROUTABLE,
       7,
@@ -380,6 +422,9 @@ describe("parseCredits", () => {
       "claude-credits@open": "credit pool config invalid: overageOff",
       "claude-credits@noorg": "credit pool config invalid: org",
       "claude-credits@cap": "credit pool config invalid: taskCapUsd",
+      "claude-credits@nogrant": "credit pool config invalid: grantUsd",
+      "claude-credits@textgrant": "credit pool config invalid: grantUsd",
+      "claude-credits@infgrant": "credit pool config invalid: grantUsd",
     });
     assert.deepEqual(invalid.get("claude-credits@open")?.pools, [
       { id: "claude-credits@open", agent: "claude", account: "open", keys: ["claude-credits"], windows: [] },
@@ -627,6 +672,100 @@ describe("readCreditPools", () => {
     const r = await read({ [ID]: POOL, [SIDE]: { ...POOL, org: ORG_B } });
     assert.match(String(r.get(ID)?.error), /^malformed /);
     assert.match(String(r.get(SIDE)?.error), /^malformed /);
+  });
+});
+
+describe("estimated balance", () => {
+  const GRANTED = { ...POOL, grantUsd: 200 };
+  const sessionsFile = () => join(dir, "config", "schmear", "console-sessions.json");
+  const routes = (r: UsageReading) =>
+    route({
+      now: Date.now(),
+      driver: null,
+      readings: [r],
+      config: { version: 1, agents: {} },
+      exclude: new Set(),
+      running: [],
+      tasks: [candidates(1, parseTiers(DEFAULT_TIERS), {}, "main")],
+    });
+
+  it("an auto-reload-on read skips the pool even with a usable line and a grant", async () => {
+    await read({ [ID]: POOL });
+    vendor.credits[ORG_A] = { usd: 100, granted: 100, autoReload: { enabled: true } };
+    const r = (await read({ [ID]: GRANTED })).get(ID);
+    assert.match(String(r?.error), /has auto-reload on/);
+    assert.deepEqual(r?.pools[0]?.windows, []);
+    assert.deepEqual(await kinds(ID), [["balance", 100]]);
+  });
+
+  it("an unreadable balance is the last read minus spending since, and routes", async () => {
+    vendor.credits[ORG_A] = { usd: 100, granted: 100, expires: "2099-01-01T00:00:00Z" };
+    await read({ [ID]: POOL });
+    const [base] = await readLedger(ID);
+    await appendLedger(ID, task(Date.now(), "done", "settle", 30));
+    vendor.credits[ORG_A] = { usd: 100, granted: 100, status: 401 };
+    const r = (await read({ [ID]: POOL })).get(ID) as UsageReading;
+    assert.equal(r.error, undefined);
+    assert.deepEqual(r.pools[0]?.usd, { left: 70, granted: 100, expiring: 70, estimated: true });
+    assert.equal(r.pools[0]?.name, "org aaaa");
+    assert.deepEqual(r.pools[0]?.windows, [
+      { kind: "period", remaining: 0.7, resetsAt: Date.parse("2099-01-01T00:00:00Z"), periodHours: 720 },
+    ]);
+    assert.deepEqual(r.warnings, [
+      `balance estimated from the read of ${formatDate(base?.at as number)} and spending since; Console session default expired. Sign in at platform.claude.com, then run: schmear credits login claude --label default`,
+    ]);
+    assert.deepEqual(await kinds(ID), [
+      ["balance", 100],
+      ["settle", 30],
+    ]);
+    assert.notEqual(routes(r).assignments[0], null);
+  });
+
+  it("with no session and no live line, a grant seeds the estimate once; without one the pool is skipped", async () => {
+    await rm(sessionsFile());
+    await appendLedger(ID, { ...balance(1, 50, 1), grantedUsd: 100, resetsAt: 2 });
+    const skippedPool = (await read({ [ID]: POOL })).get(ID);
+    assert.match(String(skippedPool?.error), /^No stored Console session can read org /);
+    const before = Date.now();
+    const r = (await read({ [ID]: GRANTED })).get(ID) as UsageReading;
+    assert.equal(r.error, undefined);
+    assert.deepEqual(r.pools[0]?.usd, { left: 200, granted: 200, expiring: 200, estimated: true });
+    assert.match(
+      r.warnings[0] as string,
+      /^balance estimated from the \$200 monthly grant and spending since; No stored Console session can read org /,
+    );
+    const seed = (await readLedger(ID))[1];
+    assert.ok(seed?.kind === "balance" && seed.at >= before);
+    assert.deepEqual(seed, {
+      at: seed.at,
+      kind: "balance",
+      usd: 200,
+      floorUsd: 4,
+      grantedUsd: 200,
+      resetsAt: seed.at + 30 * 24 * 3_600_000,
+      expiring: { usd: 200, grantedUsd: 200 },
+      estimated: true,
+    });
+    assert.notEqual(routes(r).assignments[0], null);
+    await read({ [ID]: GRANTED });
+    assert.equal((await readLedger(ID)).length, 2);
+  });
+
+  it("a real read after a seed appends a new base and clears exhausted", async () => {
+    await rm(sessionsFile());
+    await read({ [ID]: GRANTED });
+    await appendLedger(ID, task(Date.now(), "x", "exhausted", 0));
+    assert.equal((await read({ [ID]: GRANTED })).get(ID)?.pools[0]?.usd?.left, 0);
+    await sleep(2);
+    await writeSession("default", "sessionKey=a");
+    const r = (await read({ [ID]: GRANTED })).get(ID);
+    assert.deepEqual(r?.pools[0]?.usd, { left: 100, granted: 100, grant: 100 });
+    assert.deepEqual(r?.warnings, []);
+    assert.deepEqual(await kinds(ID), [
+      ["balance", 200],
+      ["exhausted", 0],
+      ["balance", 100],
+    ]);
   });
 });
 
@@ -1123,7 +1262,8 @@ describe("credit spend path", () => {
 
   it("reroutes to the subscription when the reserve cannot be written", async () => {
     const { adapters, launched, workerLog } = await setup({});
-    await appendLedger(ID, balance(Date.now(), 100, 2));
+    const resetsAt = Date.parse(vendor.credits[ORG_A]?.expires as string);
+    await appendLedger(ID, { ...balance(Date.now(), 100, 2), grantedUsd: 100, resetsAt });
     await chmod(ledgerFile(), 0o444);
     const results = await delegate({ tasks: tasks(1) }, noAbort(), adapters);
     assert.equal(results[0]?.status, "done");
@@ -1635,7 +1775,6 @@ describe("gemini-credits spend path", () => {
     const { pools, invalid } = parseCredits(
       {
         [GID]: POOL_G,
-        "gemini-credits@none": { ...POOL_G, billingAccount: undefined },
         "gemini-credits@empty": { ...POOL_G, billingAccount: "" },
         "gemini-credits@lower": { ...POOL_G, billingAccount: "000000-aaaaaa-bbbbbb" },
         "gemini-credits@short": { ...POOL_G, billingAccount: "000000-AAAAAA" },
@@ -1645,12 +1784,40 @@ describe("gemini-credits spend path", () => {
     );
     assert.deepEqual([...pools.keys()], [GID]);
     assert.deepEqual(Object.fromEntries([...invalid].map(([id, r]) => [id, r.error])), {
-      "gemini-credits@none": "credit pool config invalid: billingAccount",
       "gemini-credits@empty": "credit pool config invalid: billingAccount",
       "gemini-credits@lower": "credit pool config invalid: billingAccount",
       "gemini-credits@short": "credit pool config invalid: billingAccount",
       "gemini-credits@cap": "credit pool config invalid: taskCapUsd",
     });
-    assert.equal(invalid.get("gemini-credits@none")?.agent, "agy");
+    assert.equal(invalid.get("gemini-credits@cap")?.agent, "agy");
+  });
+
+  it("a pool without a billing account is estimated from its grant without a read, and shares no owner", async () => {
+    const { billingAccount: _, ...unbilled } = POOL_G;
+    const { pools } = parseCredits(
+      { [GID]: POOL_G, "gemini-credits@a": unbilled, "gemini-credits@b": unbilled },
+      ["agy@default"],
+    );
+    assert.deepEqual([...pools.keys()], [GID, "gemini-credits@a", "gemini-credits@b"]);
+    const calls = mock.method(globalThis, "fetch", googleFetch);
+    const readings = await readCreditPools(
+      "agy",
+      new Map([
+        ["gemini-credits@a", { ...unbilled, grantUsd: 10 }],
+        ["gemini-credits@b", unbilled],
+      ]),
+      0,
+    );
+    assert.equal(calls.mock.callCount(), 0);
+    assert.deepEqual(readings.get("gemini-credits@a")?.pools[0]?.usd, {
+      left: 10,
+      granted: 10,
+      expiring: 10,
+      estimated: true,
+    });
+    assert.deepEqual(readings.get("gemini-credits@a")?.warnings, [
+      "balance estimated from the $10 monthly grant and spending since; no billing account recorded for this pool",
+    ]);
+    assert.equal(readings.get("gemini-credits@b")?.error, "no billing account recorded for this pool");
   });
 });

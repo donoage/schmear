@@ -309,7 +309,7 @@ export function renderQuotas(rows: QuotaRows, opts: { color: boolean; width: num
           pool.usd !== undefined
             ? [
                 {
-                  text: `${formatUsd(Math.max(0, pool.usd.left))}${pool.usd.granted > 0 ? ` of ${formatUsd(pool.usd.granted)}` : ""} left`,
+                  text: `${formatUsd(Math.max(0, pool.usd.left))}${pool.usd.granted > 0 ? ` of ${formatUsd(pool.usd.granted)}` : ""} left${pool.usd.estimated ? " (estimated)" : ""}`,
                 },
               ]
             : pool.windows.length === 1

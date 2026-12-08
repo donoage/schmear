@@ -28,7 +28,8 @@ export type VendorBalance =
       purchasedUsd?: number;
       spentMonthUsd?: number;
     }
-  | { error: string };
+  /** `refused`: the read reached the pool and refused to spend it, so no estimate stands in for it. */
+  | { error: string; refused?: true };
 
 export interface ConsoleOrg {
   id: string;
@@ -284,10 +285,6 @@ function autoReloadProblem(settings: unknown, org: ConsoleOrg): string | undefin
   return `Console org ${org.name}${enabled === true ? AUTO_RELOAD.on : AUTO_RELOAD.unknown}`;
 }
 
-/** Whether `text` is one of the errors `autoReloadProblem` returns. */
-export const isAutoReloadMessage = (text: string): boolean =>
-  text.startsWith("Console org ") && Object.values(AUTO_RELOAD).some((suffix) => text.endsWith(suffix));
-
 /** Month-to-date spend in minor units; any failure, including a rejected session, is unknown. */
 async function readSpend(fetchFn: Fetch, cookie: string, org: ConsoleOrg): Promise<number | undefined> {
   try {
@@ -361,10 +358,10 @@ export async function readCredits(
 
     const autoReload = autoReloadProblem(body.auto_reload_settings, org);
     if (autoReload) {
-      return { error: autoReload };
+      return { error: autoReload, refused: true };
     }
     if (currency !== "USD") {
-      return { error: `Console org ${org.name} bills in ${currency}; schmear meters USD` };
+      return { error: `Console org ${org.name} bills in ${currency}; schmear meters USD`, refused: true };
     }
     // A tranche spent down to the floor share of its grant no longer dates the pool, so its dregs never hold back the rest.
     const expiries = live.flatMap((t) =>
@@ -422,6 +419,7 @@ export async function readConsole(
   const out: Record<string, VendorBalance> = {};
   const poolProblems: Record<string, Problems> = {};
   const sessionProblems: Problems = { expired: [], other: [] };
+  const refused = new Set<string>();
   const poolOf = (id: string): Problems => {
     poolProblems[id] ??= { expired: [], other: [] };
     return poolProblems[id];
@@ -452,6 +450,7 @@ export async function readConsole(
       }
       if ("error" in balance) {
         poolOf(id).other.push(`session ${label}: ${balance.error}`);
+        if (balance.refused) refused.add(id);
       } else {
         out[id] = balance;
       }
@@ -467,6 +466,7 @@ export async function readConsole(
         errors.length > 0
           ? errors.join(" ")
           : `No stored Console session can read org ${orgId}. Log in as the account that owns it: schmear credits login claude --label <new name>`,
+      ...(refused.has(id) ? { refused: true } : {}),
     };
   }
   return out;

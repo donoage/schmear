@@ -31,6 +31,6 @@ it("only cookies.ts touches node:sqlite or Safe Storage, and loads node:sqlite l
   assert.doesNotMatch(src.get("cookies.ts") ?? "", /^import [^;]*from "node:sqlite"/m);
 });
 
-it("only init.ts and cli.ts import browser-login.ts", async () => {
-  assert.deepEqual(mentioning(await sources(), /browser-login\.ts"/).sort(), ["cli.ts", "init.ts"]);
+it("only cli.ts imports browser-login.ts", async () => {
+  assert.deepEqual(mentioning(await sources(), /browser-login\.ts"/), ["cli.ts"]);
 });

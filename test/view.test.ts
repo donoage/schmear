@@ -205,8 +205,8 @@ describe("renderUsage", () => {
     assert.equal(stripVTControlCharacters(colored), expected);
   });
 
-  it("nests each credit pool under the account of its name and lists API-only pools after the accounts", () => {
-    const credit = (name: string, left: number) => ({
+  it("nests each credit pool under the account of its name and lists API-only pools after the accounts, marking an estimate", () => {
+    const credit = (name: string, left: number, estimated = false) => ({
       id: `claude-credits@${name}`,
       fetchedAt: now,
       warnings: [],
@@ -214,7 +214,7 @@ describe("renderUsage", () => {
         {
           id: `claude-credits@${name}`,
           windows: [{ ...period(left / 200, dec20), periodHours: 720 }],
-          usd: { left, granted: 200 },
+          usd: { left, granted: 200, ...(estimated ? { estimated: true as const } : {}) },
         },
       ],
     });
@@ -230,7 +230,7 @@ describe("renderUsage", () => {
         account("default"),
         account("k1c"),
         credit("lab", 50),
-        credit("k1c", 120),
+        credit("k1c", 120, true),
         credit("default", 180),
       ],
       next: [],
@@ -245,7 +245,7 @@ describe("renderUsage", () => {
         "│ ● default",
         "│ API credits $180 of $200 left · expires Dec 20",
         "│ ● k1c",
-        "│ API credits $120 of $200 left · expires Dec 20",
+        "│ API credits $120 of $200 left (estimated) · expires Dec 20",
         "│ ● lab · API credits only · runs under claude@default",
         "│ API credits $50 of $200 left · expires Dec 20",
       ],
