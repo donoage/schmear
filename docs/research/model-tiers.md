@@ -62,7 +62,7 @@ Same `initialize` and `session/new`, then `session/set_config_option` `model` pe
 | `effort` | `thought_level` | the model's variants plus `default`; absent for a model without variants |
 | `mode` | `mode` | `build`, `plan` |
 
-- Probed effort values: `opencode-go/gpt-6-luna` and `opencode-go/claude-haiku-5-5` `none`, `low`, `medium`, `high`, `xhigh`, `max`, `default`; `opencode-go/gemini-4-argon` `low`, `medium`, `high`, `default`; `opencode-go/grok-4.7` `low`, `medium`, `high`, `xhigh`, `default`.
+- Probed effort values: `opencode-go/gpt-6-luna` and `opencode-go/claude-haiku-5-5` `none`, `low`, `medium`, `high`, `xhigh`, `max`, `default`; `opencode-go/grok-4.7` `low`, `medium`, `high`, `xhigh`, `default`.
 - Variants come from models.dev's per-model reasoning efforts (`packages/core/src/variant.ts:25–37` in anomalyco/opencode), so they differ by model; probed for the open-weight models: deepseek-v4-pro `high`, `max`; deepseek-v4.1-flash, glm-5.3, glm-5.3-flash and kimi-k3.1-pro `low`, `high`, `max`; kimi-k3 `max`; qwen4-max `none`, `low`, `high`, `xhigh`; qwen3.8-max and qwen3.8-flash `none`, `low`, `medium`, `xhigh`; qwen3.7-plus `none`, `high`, `max`; kimi-k2.7-code no `effort` option (each also offers `default`; `docs/probes/opencode_efforts.py`).
 - An entry's `model` is the full `opencode-go/<id>` value and its `effort` is the `effort` value; the model list is the signed-in catalog's, so a model absent from it fails before the prompt.
 
@@ -70,7 +70,7 @@ Same `initialize` and `session/new`, then `session/set_config_option` `model` pe
 
 | id | category | values |
 |---|---|---|
-| `model` | `model` | current `gemini-4-neon`; `gemini-4-neon`, `gemini-4-carbon` (1.5.16), `gemini-4-argon`, `gemini-4-hydrogen`, `gemini-pro-orchestrator-neon`, `gemini-pro-orchestrator-g1-pro` ("Orchestrator (Argon)"), `gemini-3.8-flash`, `claude-opus-5-5`, `claude-sonnet-5-5`, `gpt-oss-120b-medium` |
+| `model` | `model` | current `gemini-4-neon`; `gemini-4-neon`, `gemini-4-carbon` (1.5.16), `gemini-4-hydrogen`, `gemini-pro-orchestrator-neon`, `gemini-pro-orchestrator-g1-pro`, `gemini-3.8-flash`, `claude-opus-5-5`, `claude-sonnet-5-5`, `gpt-oss-120b-medium` |
 | `thought_level` | `thought_level` | current `high`; `low`, `medium`, `high`, `xhigh` ("Extra") |
 | `mode` | `mode` | current `default`; `default`, `accept-edits`, `auto`, `plan` |
 
@@ -80,7 +80,7 @@ Same `initialize` and `session/new`, then `session/set_config_option` `model` pe
   | Model | Efforts |
   |---|---|
   | Neon, Hydrogen | low–xhigh |
-  | Carbon, Argon, 3.8 Flash | low–high |
+  | Carbon, 3.8 Flash | low–high |
   | Claude Opus 5.5, Claude Sonnet 5.5 | low–high |
   | Orchestrators | no effort variant |
   | `gpt-oss-120b-medium` | medium only |
@@ -99,14 +99,13 @@ Same `initialize` and `session/new`, then `session/set_config_option` `model` pe
 | codex | terra, luna | `codex`: one 43200-min window on the probed Free plan (R13) |
 | grok | grok-4.7 | `grok`: weekly `currentPeriod` (R14) |
 | agy | neon, hydrogen | `Gemini Models` (weekly + 5h). Neon and Hydrogen share it. |
-| agy | argon | `Gemini 4 Argon` (weekly) and also `Gemini Models`: Argon draws on both pools |
 | agy | claude-opus-5-5, claude-sonnet-5-5, gpt-oss-120b | `Claude and GPT models` (weekly; its 5h bucket was `disabled: True` on the probed account) |
-| agy | 3.8 Flash, orchestrators | Assumption: `Gemini Models`, with Orchestrator (Argon) also in Argon. `/usage` groups list no members. |
+| agy | 3.8 Flash, orchestrators | Assumption: `Gemini Models`. `/usage` groups list no members. |
 | opencode | every `opencode-go/*` model | `opencode-go`: rolling 5 h, weekly and monthly meters of one shared allowance (spec §8.5) |
 
-Group names come from `AGY_CLI_DISABLE_AUTO_UPDATE=true agy -p /usage --output-format json` (`status SUCCESS`, `num_turns 0`). It printed groups `Gemini Models` [weekly, 5h], `Claude and GPT models` [weekly, 5h disabled] and `Gemini 4 Argon` [weekly].
+Group names come from `AGY_CLI_DISABLE_AUTO_UPDATE=true agy -p /usage --output-format json` (`status SUCCESS`, `num_turns 0`). It printed groups `Gemini Models` [weekly, 5h] and `Claude and GPT models` [weekly, 5h disabled]. Gemini 4 Argon is deprecated and not listed.
 
-Because pools differ inside agy, the list keys agy by its spec §8.4 lanes: `agy-gemini`, `agy-argon` and `agy-3p`.
+Because pools differ inside agy, the list keys agy by its spec §8.4 lanes: `agy-gemini` and `agy-3p`.
 
 ## 3. Tier list
 
@@ -139,9 +138,8 @@ Because pools differ inside agy, the list keys agy by its spec §8.4 lanes: `agy
 | gemini-4-hydrogen | low 27, medium 41, high 51, xhigh 54 | 166.81 (163.99–170.1) | `medium` at tiers 1–2 (41 ≥ 31); `high` at tier 3 (51 ≥ 48). Xhigh 54 misses tier 4. |
 | gemini-4-carbon | low 54, medium 58, high 60 | 169.68 (166.58–173.14) | `medium` at tier 4 (58 ≥ 56; ECI top 173.14 ≥ 170.04). Agy 1.5.16 adds it to the Gemini Models pool. |
 | gemini-4-neon | low 44, medium 55, high 60, xhigh 61 | not listed | None: Hydrogen is weaker at tiers 1–3 and Carbon `medium` is weaker at tier 4. |
-| gemini-4-argon | medium 48, high 50; low unscored ("2 effort levels") | 166.53 (163.94–169.47) | `medium` at tiers 1–3 (48 ≥ 48). High 50 misses tier 4. |
 | claude-opus-5-5, claude-sonnet-5-5 via agy | Assumption: the native scores | as native | Sonnet `medium` at tiers 1–2, Opus `medium` at tier 3; capped at `high` by agy's suffix list, so none reaches tier 4. |
-| claude-haiku-5-5, gpt-6-luna, grok-4.7, gemini-4-argon via `opencode-go` | Assumption: each model's scores on `claude`, `codex`, `grok` and `agy-argon` above | as above | The same entries as there: Haiku 5.5 `medium` and Grok 4.7 `medium` at tier 1, GPT-6 Luna `max` at tier 1, Argon `medium` at tiers 1–3. Go offers each at that effort (R46). |
+| claude-haiku-5-5, gpt-6-luna, grok-4.7 via `opencode-go` | Assumption: each model's scores on `claude`, `codex` and `grok` above | as above | The same entries as there: Haiku 5.5 `medium` and Grok 4.7 `medium` at tier 1 and GPT-6 Luna `max` at tier 1. Go offers each at that effort (R46). |
 | glm-5.3 via `opencode-go` | low 23, max 32; high unscored (AA v5.0.2, artificialanalysis.ai/models/glm-5-3) | 157.1 (155.01–159.42) | `max` at tier 1 (32 ≥ 25; ECI top 159.42 ≥ 158.18). Max 32 meets Sonnet's 31 but the ECI top is under 163.92, so not tier 2. |
 | deepseek-v4.1-flash via `opencode-go` | high 29, max 32, non-reasoning 19 (AA v5.0.2, artificialanalysis.ai/models/deepseek-v4-1-flash-1017) | 159.41 (157.13–161.91), row `DeepSeek V4.1 Flash 1017` | `high` at tier 1 (29 ≥ 25; ECI top 161.91 ≥ 158.18). Go's model is the 1017 build (models.dev names it "DeepSeek V4.1 Flash 1017", released 2026-10-17); AA's undated `deepseek-v4-1-flash` page is deprecated and unscored. Not tier 2: ECI top under 163.92. |
 | glm-5.3-flash via `opencode-go` | max 28; low, high unscored | 153.77 (151.95–155.78) | Excluded: ECI top under 158.18. |
@@ -154,13 +152,13 @@ Because pools differ inside agy, the list keys agy by its spec §8.4 lanes: `agy
 | gpt-oss-120b-medium | high 4 | 140.2 | Excluded: below tier 1. |
 | orchestrators | no score | no score | Excluded: unrated. |
 
-Entries are `lane:model@effort`, using the provider's own values. `claude-credits` mirrors `claude`. `opencode-go` lists every Go model that clears a tier rather than only the weakest, after `agy-3p`, ordered by the model's Go monthly limit, largest first (glm-5.3 $200, deepseek-v4.1-flash $100, gemini-4-argon $30, the rest $15 on the Go plan; `GET https://opencode.ai/inference/go/v1/models` `go.monthly_usage`, read 2026-11-25). Go counts a request's list-price cost against that model's limit as a share of one allowance (`DOCS/console/go.mdx:118–129`), so a model with a larger limit uses less of it, and the router takes the first entry of a tier in list order (spec §9.2). The open-weight scores are AA v5.0.2, read 2026-11-25; the index shows the same Fable 5.2 `max` of 65 as v5.0.1.
+Entries are `lane:model@effort`, using the provider's own values. `claude-credits` mirrors `claude`. `opencode-go` lists every Go model that clears a tier rather than only the weakest, after `agy-3p`, ordered by the model's Go monthly limit, largest first (glm-5.3 $200, deepseek-v4.1-flash $100, the rest $15 on the Go plan; `GET https://opencode.ai/inference/go/v1/models` `go.monthly_usage`, read 2026-11-25). Go counts a request's list-price cost against that model's limit as a share of one allowance (`DOCS/console/go.mdx:118–129`), so a model with a larger limit uses less of it, and the router takes the first entry of a tier in list order (spec §9.2). The open-weight scores are AA v5.0.2, read 2026-11-25; the index shows the same Fable 5.2 `max` of 65 as v5.0.1.
 
 | tier | entries |
 |---|---|
-| 1 | `claude:haiku@medium`, `codex:gpt-6-luna@max`, `grok:grok-4.7@medium`, `agy-gemini:gemini-4-hydrogen@medium`, `agy-argon:gemini-4-argon@medium`, `agy-3p:claude-sonnet-5-5@medium`, `opencode-go:opencode-go/glm-5.3@max`, `opencode-go:opencode-go/deepseek-v4.1-flash@high`, `opencode-go:opencode-go/gemini-4-argon@medium`, `opencode-go:opencode-go/claude-haiku-5-5@medium`, `opencode-go:opencode-go/gpt-6-luna@max`, `opencode-go:opencode-go/grok-4.7@medium`, `claude-credits:haiku@medium` |
-| 2 | `claude:sonnet@medium`, `codex:gpt-6.1-terra@medium`, `agy-gemini:gemini-4-hydrogen@medium`, `agy-argon:gemini-4-argon@medium`, `agy-3p:claude-sonnet-5-5@medium`, `opencode-go:opencode-go/gemini-4-argon@medium`, `claude-credits:sonnet@medium` |
-| 3 | `claude:opus@medium`, `codex:gpt-6.1-terra@max`, `agy-gemini:gemini-4-hydrogen@high`, `agy-argon:gemini-4-argon@medium`, `agy-3p:claude-opus-5-5@medium`, `opencode-go:opencode-go/gemini-4-argon@medium`, `claude-credits:opus@medium` |
+| 1 | `claude:haiku@medium`, `codex:gpt-6-luna@max`, `grok:grok-4.7@medium`, `agy-gemini:gemini-4-hydrogen@medium`, `agy-3p:claude-sonnet-5-5@medium`, `opencode-go:opencode-go/glm-5.3@max`, `opencode-go:opencode-go/deepseek-v4.1-flash@high`, `opencode-go:opencode-go/claude-haiku-5-5@medium`, `opencode-go:opencode-go/gpt-6-luna@max`, `opencode-go:opencode-go/grok-4.7@medium`, `claude-credits:haiku@medium` |
+| 2 | `claude:sonnet@medium`, `codex:gpt-6.1-terra@medium`, `agy-gemini:gemini-4-hydrogen@medium`, `agy-3p:claude-sonnet-5-5@medium`, `claude-credits:sonnet@medium` |
+| 3 | `claude:opus@medium`, `codex:gpt-6.1-terra@max`, `agy-gemini:gemini-4-hydrogen@high`, `agy-3p:claude-opus-5-5@medium`, `claude-credits:opus@medium` |
 | 4 | `claude:fable@medium`, `codex:gpt-6.2-sol@xhigh`, `agy-gemini:gemini-4-carbon@medium`, `claude-credits:fable@medium` |
 
 ## 4. List as data
@@ -169,4 +167,4 @@ The default list is `DEFAULT_TIERS` in `src/tiers.ts`, printed in `docs/guide.md
 
 ## 5. Main unresolved uncertainty
 
-Several entries clear their bar by a hair, on an aggregate index rather than a coding benchmark: GPT-6.2 Sol `xhigh` ties Fable `medium` at 56 and Epoch does not rate it, Argon ties Opus at 48, and GPT-6 Luna's ECI interval clears Haiku's by 0.3. Rule 1 picks the weakest model that clears, so these marginal entries are exactly the ones routed to. The GPT-6.x entries also rest on the official model list rather than a probe, since the probed Free plan does not offer them; a Free-plan Codex account serves tier 1 only. The `opencode-go` entries assume Go serves each model at the quality and effort mapping its first-party lane has; no prompt has run on it. Of the open-weight models only GLM-5.3 `max` and DeepSeek V4.1 Flash `high` are rated, both at tier 1 on a v5.0.2 reading; Kimi K3.1 Pro (AA 47) and Qwen4 Max (AA 43) would rate higher but AA does not name the effort behind their single scores.
+Several entries clear their bar by a hair, on an aggregate index rather than a coding benchmark: GPT-6.2 Sol `xhigh` ties Fable `medium` at 56 and Epoch does not rate it, GPT-6 Luna's ECI interval clears Haiku's by 0.3. Rule 1 picks the weakest model that clears, so these marginal entries are exactly the ones routed to. The GPT-6.x entries also rest on the official model list rather than a probe, since the probed Free plan does not offer them; a Free-plan Codex account serves tier 1 only. The `opencode-go` entries assume Go serves each model at the quality and effort mapping its first-party lane has; no prompt has run on it. Of the open-weight models only GLM-5.3 `max` and DeepSeek V4.1 Flash `high` are rated, both at tier 1 on a v5.0.2 reading; Kimi K3.1 Pro (AA 47) and Qwen4 Max (AA 43) would rate higher but AA does not name the effort behind their single scores.

@@ -32,7 +32,6 @@ const POOL_LABELS: Record<string, string> = {
   codex: "All models",
   grok: "All models",
   "agy-gemini": "Gemini",
-  "agy-argon": "Argon",
   "agy-3p": "Claude/GPT",
   "opencode-go": "Go",
   "gemini-credits": "API credits",

@@ -56,9 +56,8 @@ describe("parseAgyUsage", () => {
     assert.deepEqual(
       r.pools.map((p) => [p.id, p.keys, p.windows.length]),
       [
-        ["agy-gemini", ["agy-gemini", "agy-argon"], 2],
+        ["agy-gemini", ["agy-gemini"], 2],
         ["agy-3p", ["agy-3p"], 1],
-        ["agy-argon", ["agy-argon"], 1],
       ],
     );
     const [weekly, short] = r.pools[0].windows;
@@ -157,7 +156,7 @@ describe("readAgyUsage", () => {
   it("runs the usage command and parses its output", async () => {
     const r = await run({ FAKE_AGY_OUT: fixturePath("agy-usage.json") });
     assert.equal(r.error, undefined);
-    assert.equal(r.pools.length, 3);
+    assert.equal(r.pools.length, 2);
   });
 
   it("accepts agy 1.1.11 and rejects versions below 1.1.11 without calling /usage", async () => {
@@ -167,7 +166,7 @@ describe("readAgyUsage", () => {
         FAKE_AGY_OUT: fixturePath("agy-usage.json"),
       });
       assert.equal(ok.error, undefined);
-      assert.equal(ok.pools.length, 3);
+      assert.equal(ok.pools.length, 2);
 
       for (const version of ["1.1.10", "1.0.99", "0.9.5"]) {
         const log = join(dir, `log-${version}`);
@@ -303,7 +302,7 @@ describe("readAgyUsage", () => {
       const started = Date.now();
       const r = await run({ FAKE_AGY_BG_PID: bgFile, FAKE_AGY_OUT: fixturePath("agy-usage.json") }, 20_000);
       assert.equal(r.error, undefined);
-      assert.equal(r.pools.length, 3);
+      assert.equal(r.pools.length, 2);
       assert.ok(Date.now() - started < 5000, "read waited on the background child");
       const bg = Number(readFileSync(bgFile, "utf8"));
       await waitFor(() => !alive(bg));
@@ -428,18 +427,15 @@ describe("parseAgyGroups", () => {
           ],
         },
         {
-          name: "Gemini 4 Argon",
+          name: "Claude and GPT models",
           buckets: [
             {
               window: "weekly",
               remaining: { case: "remainingFraction", value: 0.25 },
               reset_time: "1796455800",
             },
+            { window: "5h", remaining_fraction: 1, disabled: true },
           ],
-        },
-        {
-          displayName: "Claude and GPT models",
-          buckets: [{ window: "5h", remaining_fraction: 1, disabled: true }],
         },
       ],
       warnings,
@@ -462,7 +458,7 @@ describe("parseAgyGroups", () => {
       resetsAt: 1796457600 * 1000,
       periodHours: 5,
     });
-    assert.equal(pools[1].id, "agy-argon");
+    assert.equal(pools[1].id, "agy-3p");
     assert.deepEqual(pools[1].windows[0], {
       kind: "period",
       remaining: 0.25,

@@ -48,19 +48,6 @@
               "disabled": true
             }
           ]
-        },
-        {
-          "name": "Gemini 4 Argon",
-          "buckets": [
-            {
-              "id": "argon-weekly",
-              "name": "Gemini 4 Argon Weekly Limit",
-              "description": "Weekly limit for Gemini 4 Argon",
-              "window": "weekly",
-              "remaining_fraction": 0.25,
-              "reset_time": "2026-12-05T07:30:00Z"
-            }
-          ]
         }
       ]
     }

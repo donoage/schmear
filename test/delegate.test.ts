@@ -70,7 +70,7 @@ const KEYS: Record<AgentId, LaneKey[]> = {
   claude: ["claude"],
   codex: ["codex"],
   grok: ["grok"],
-  agy: ["agy-gemini", "agy-argon", "agy-3p"],
+  agy: ["agy-gemini", "agy-3p"],
   opencode: ["opencode-go"],
 };
 

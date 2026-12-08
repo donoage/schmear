@@ -6,6 +6,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions are 0
 
 ### Changed
 
+- **Breaking:** the `agy-argon` lane key and Gemini 4 Argon entries are removed from the default tiers (the model is deprecated); a custom `tiers` list naming `agy-argon` now fails to parse with the unknown-lane-key error, so remove those entries.
 - `schmear init` and `schmear credits` ask for each Claude Max or Antigravity account's API key on the spot and create its credit pool; no Console or Google session is needed, and `credits` no longer asks which org an account owns (the key names it).
 - A credit pool whose balance no session can read keeps spending on an estimate (the last read, or the plan's monthly grant, minus spending since), shown as `(estimated)`; it was skipped. Auto-reload is unchecked then, so the typed `yes` at setup is the only guard. A read that refuses the pool (auto-reload on or unrecognized, non-USD, Google credit not applied) still skips it.
 - Browser import runs only under `schmear credits login`.

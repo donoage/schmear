@@ -5,8 +5,8 @@ Reference for [schmear](../README.md). Safety and vendor terms are in [safety.md
 ## Terms
 
 - **Driver**: the agent you type into. **Worker**: the CLI that runs a delegated task.
-- **Pool**: one quota that can run out, with one or more windows, such as Claude's 5-hour and weekly limits. Antigravity has three: `agy-gemini` (Gemini models), `agy-argon` (Gemini 4 Argon) and `agy-3p` (its Claude and GPT models).
-- **Lane**: one model on one subscription, such as `grok@default:grok-4.7` (`<agent>@<nickname>:<model>`). Its key (`claude`, `codex`, `grok`, `agy-gemini`, `agy-argon`, `agy-3p`, `claude-credits`, `gemini-credits`) names the route; several lanes can draw on one pool.
+- **Pool**: one quota that can run out, with one or more windows, such as Claude's 5-hour and weekly limits. Antigravity has two: `agy-gemini` (Gemini models) and `agy-3p` (its Claude and GPT models).
+- **Lane**: one model on one subscription, such as `grok@default:grok-4.7` (`<agent>@<nickname>:<model>`). Its key (`claude`, `codex`, `grok`, `agy-gemini`, `agy-3p`, `claude-credits`, `gemini-credits`) names the route; several lanes can draw on one pool.
 - **Tier**: the weakest model class a task may use, from 1 (Haiku-class) to 4 (Fable-class) by default. A task may run higher, never lower.
 - **Pace**: per window, the share of quota left above the floor or reserve, divided by the share of time left until reset. Above 1, quota would go unused at an even rate. The highest pace goes first.
 
@@ -42,7 +42,6 @@ pool grok@default: period 7d 100% left, resets 2026-11-29T00:00:00.000Z | pace 1
 ## agy@default
 pool agy-gemini@default: period 7d 62% left, resets 2026-11-28T10:20:26.000Z; short 5h 87% left, resets 2026-11-23T01:59:42.000Z | pace 0.76 | ok
 pool agy-3p@default: period 7d 0% left, resets 2026-11-25T01:20:13.000Z | pace - | out: period window 0% left, threshold 2%
-pool agy-argon@default: period 7d 37% left, resets 2026-11-28T10:19:13.000Z | pace 0.44 | ok
 
 next: tier 1 → grok@default:grok-4.7 (medium)
 next: tier 2 → claude@default:sonnet (medium)
@@ -94,7 +93,7 @@ Tested against `claude` 2.1.330, `codex` 0.147.0, `grok` 1.0.77 and `agy` 1.5.14
 
 ## Tier configuration
 
-`tiers` in `~/.config/schmear/config.json` replaces the default list whole. Each entry is `"<lane key>:<model>@<effort>"`, with a lane key from `claude`, `codex`, `grok`, `agy-gemini`, `agy-argon`, `agy-3p`, `claude-credits`, `gemini-credits` and the provider's own model and effort values. A bad entry is an error naming the tier and entry, and schmear does not start on it. Each credit pool spends only through entries of its own key: `claude-credits:` for Claude Console pools, `gemini-credits:` for Google pools. Antigravity's key mode offers only `low` and `high` effort, so each default `gemini-credits:` entry copies its tier's `agy-gemini:` entry at `high`.
+`tiers` in `~/.config/schmear/config.json` replaces the default list whole. Each entry is `"<lane key>:<model>@<effort>"`, with a lane key from `claude`, `codex`, `grok`, `agy-gemini`, `agy-3p`, `claude-credits`, `gemini-credits` and the provider's own model and effort values. A bad entry is an error naming the tier and entry, and schmear does not start on it. Each credit pool spends only through entries of its own key: `claude-credits:` for Claude Console pools, `gemini-credits:` for Google pools. Antigravity's key mode offers only `low` and `high` effort, so each default `gemini-credits:` entry copies its tier's `agy-gemini:` entry at `high`.
 
 Edit the list from a script or app: `schmear tiers --json` (or `schmear tiers` when piped) prints the effective list, the defaults, the lane keys, the models each lane's account offers and `maxTasks` as JSON; `schmear tiers` in a terminal shows one row per tier; `schmear tiers set` replaces the list with the JSON array of arrays on stdin (an invalid list prints the error and changes nothing); `schmear tiers reset` restores the default. Routing uses a change at once; a host shows a new tier count after it restarts schmear.
 
@@ -107,11 +106,9 @@ Edit the list from a script or app: `schmear tiers --json` (or `schmear tiers` w
     "codex:gpt-6-luna@max",
     "grok:grok-4.7@medium",
     "agy-gemini:gemini-4-hydrogen@medium",
-    "agy-argon:gemini-4-argon@medium",
     "agy-3p:claude-sonnet-5-5@medium",
     "opencode-go:opencode-go/glm-5.3@max",
     "opencode-go:opencode-go/deepseek-v4.1-flash@high",
-    "opencode-go:opencode-go/gemini-4-argon@medium",
     "opencode-go:opencode-go/claude-haiku-5-5@medium",
     "opencode-go:opencode-go/gpt-6-luna@max",
     "opencode-go:opencode-go/grok-4.7@medium",
@@ -122,9 +119,7 @@ Edit the list from a script or app: `schmear tiers --json` (or `schmear tiers` w
     "claude:sonnet@medium",
     "codex:gpt-6.1-terra@medium",
     "agy-gemini:gemini-4-hydrogen@medium",
-    "agy-argon:gemini-4-argon@medium",
     "agy-3p:claude-sonnet-5-5@medium",
-    "opencode-go:opencode-go/gemini-4-argon@medium",
     "claude-credits:sonnet@medium",
     "gemini-credits:gemini-4-hydrogen@high"
   ],
@@ -132,9 +127,7 @@ Edit the list from a script or app: `schmear tiers --json` (or `schmear tiers` w
     "claude:opus@medium",
     "codex:gpt-6.1-terra@max",
     "agy-gemini:gemini-4-hydrogen@high",
-    "agy-argon:gemini-4-argon@medium",
     "agy-3p:claude-opus-5-5@medium",
-    "opencode-go:opencode-go/gemini-4-argon@medium",
     "claude-credits:opus@medium",
     "gemini-credits:gemini-4-hydrogen@high"
   ],

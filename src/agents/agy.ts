@@ -136,8 +136,7 @@ function runAgyCommand(
 }
 
 const AGY_POOLS: Record<string, { id: string; keys: LaneKey[] }> = {
-  "Gemini Models": { id: "agy-gemini", keys: ["agy-gemini", "agy-argon"] },
-  "Gemini 4 Argon": { id: "agy-argon", keys: ["agy-argon"] },
+  "Gemini Models": { id: "agy-gemini", keys: ["agy-gemini"] },
   "Claude and GPT models": { id: "agy-3p", keys: ["agy-3p"] },
 };
 const AGY_WINDOWS: Record<string, { kind: Window["kind"]; hours: number }> = {

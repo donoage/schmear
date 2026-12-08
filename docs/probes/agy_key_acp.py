@@ -22,7 +22,7 @@ the key is never printed or written by this script.
 import json, os, queue, re, signal, subprocess, sys, threading, time
 
 FAKE_KEY = "AIzaFAKEschmearProbeKeyNotReal0000000000"
-KEY_MODE_MODELS = ["gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-argon",
+KEY_MODE_MODELS = ["gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen",
                    "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.1-pro"]  # R43
 args = sys.argv[1:]
 if not args or args[0] in ("-h", "--help") or args == ["--live"]:

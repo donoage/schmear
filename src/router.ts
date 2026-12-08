@@ -156,7 +156,7 @@ export function route(input: {
       if (input.exclude.has(lane.id) || input.exclude.has(kid)) continue;
       const own = usable.filter(({ pool: p }) => drawsOn(p, lane.key, lane.account, lane.model));
       const paces = own.flatMap((u) => (u.pace === null ? [] : [u.pace]));
-      // A lane needs its own pool; shared pools alone (agy-gemini for agy-argon) do not make it eligible.
+      // A lane needs its own pool; a reading without its own pool id makes it ineligible.
       if (!own.some((u) => u.pool.id === kid) || paces.length < own.length) continue;
       const undated = own.some((u) => isCredit(u.pool) && u.pool.windows.some((w) => w.resetsAt === null));
       eligible.push({ lane, pace: Math.min(...paces), pools: new Set(own.map((u) => u.pool.id)), undated });

@@ -303,22 +303,6 @@ describe("route: candidates", () => {
     assert.deepEqual(ids, [null, null, null]);
   });
 
-  it("agy-argon takes the minimum of two pools", () => {
-    const lanes = [lane("agy-argon", "argon"), lane("codex", "m")];
-    const agy = (gemini: number, argon: number) =>
-      reading(
-        "agy",
-        pool("agy", [week(gemini, 100)], { id: "agy-gemini@default", keys: ["agy-gemini", "agy-argon"] }),
-        pool("agy", [week(argon, 100)], { id: "agy-argon@default", keys: ["agy-argon"] }),
-      );
-    const codex = reading("codex", pool("codex", [week(0.5, 100)]));
-    assert.deepEqual(run({ tasks: [lanes], readings: [agy(0.9, 0.2), codex] }).ids, ["codex@default:m"]);
-    assert.deepEqual(run({ tasks: [lanes], readings: [agy(0.2, 0.9), codex] }).ids, ["codex@default:m"]);
-    assert.deepEqual(run({ tasks: [lanes], readings: [agy(0.9, 0.8), codex] }).ids, [
-      "agy-argon@default:argon",
-    ]);
-  });
-
   it("a tier-2 task never gets a tier-1 lane", () => {
     const { ids } = run({ readings: [claude()], tasks: [candidates(2, DEFAULT, {}, "default")] });
     assert.deepEqual(ids, ["claude@default:sonnet"]);
@@ -548,10 +532,10 @@ describe("route: thresholds through window()", () => {
 });
 
 describe("route: own pool", () => {
-  it("an agy-argon lane is not eligible when the reading has no agy-argon pool", () => {
+  it("an agy-3p lane is not eligible when the reading has no agy-3p pool", () => {
     const gemini = pool("agy", [week(0.9, 100)], {
       id: "agy-gemini@default",
-      keys: ["agy-gemini", "agy-argon"],
+      keys: ["agy-gemini"],
     });
     const agyLanes = candidates(1, DEFAULT, {}, "default").filter((l) => l.agent === "agy");
     const { ids } = run({

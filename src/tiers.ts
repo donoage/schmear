@@ -17,11 +17,9 @@ export const DEFAULT_TIERS: string[][] = [
     "codex:gpt-6-luna@max",
     "grok:grok-4.7@medium",
     "agy-gemini:gemini-4-hydrogen@medium",
-    "agy-argon:gemini-4-argon@medium",
     "agy-3p:claude-sonnet-5-5@medium",
     "opencode-go:opencode-go/glm-5.3@max",
     "opencode-go:opencode-go/deepseek-v4.1-flash@high",
-    "opencode-go:opencode-go/gemini-4-argon@medium",
     "opencode-go:opencode-go/claude-haiku-5-5@medium",
     "opencode-go:opencode-go/gpt-6-luna@max",
     "opencode-go:opencode-go/grok-4.7@medium",
@@ -32,9 +30,7 @@ export const DEFAULT_TIERS: string[][] = [
     "claude:sonnet@medium",
     "codex:gpt-6.1-terra@medium",
     "agy-gemini:gemini-4-hydrogen@medium",
-    "agy-argon:gemini-4-argon@medium",
     "agy-3p:claude-sonnet-5-5@medium",
-    "opencode-go:opencode-go/gemini-4-argon@medium",
     "claude-credits:sonnet@medium",
     "gemini-credits:gemini-4-hydrogen@high",
   ],
@@ -42,9 +38,7 @@ export const DEFAULT_TIERS: string[][] = [
     "claude:opus@medium",
     "codex:gpt-6.1-terra@max",
     "agy-gemini:gemini-4-hydrogen@high",
-    "agy-argon:gemini-4-argon@medium",
     "agy-3p:claude-opus-5-5@medium",
-    "opencode-go:opencode-go/gemini-4-argon@medium",
     "claude-credits:opus@medium",
     "gemini-credits:gemini-4-hydrogen@high",
   ],
@@ -114,15 +108,11 @@ export function candidates(tier: number, tiers: TierList, offered: Offered, acco
 }
 
 /**
- * The agy subscription key whose quota group a model spends ("Gemini 4 Argon", "Claude and GPT models", "Gemini
- * Models"; docs/research/model-tiers.md): all three keys offer every model, so the offered list cannot tell.
+ * The agy subscription key whose quota group a model spends ("Claude and GPT models", "Gemini Models";
+ * docs/research/model-tiers.md): all keys offer every model, so the offered list cannot tell.
  */
 const agyKeyOf = (model: string): LaneKey =>
-  model === "gemini-4-argon"
-    ? "agy-argon"
-    : model.startsWith("claude-") || model.startsWith("gpt-")
-      ? "agy-3p"
-      : "agy-gemini";
+  model.startsWith("claude-") || model.startsWith("gpt-") ? "agy-3p" : "agy-gemini";
 
 /**
  * A task pinned to `model@effort` (§6): one lane per key of `keys`, in `LANE_KEYS` order, whose key lists the model

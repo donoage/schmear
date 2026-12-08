@@ -9,7 +9,6 @@ export const LANE_KEYS = [
   "codex",
   "grok",
   "agy-gemini",
-  "agy-argon",
   "agy-3p",
   "opencode-go",
   "claude-credits",

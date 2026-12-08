@@ -46,7 +46,7 @@ describe("agentOf", () => {
   it("maps every lane key to its agent", () => {
     assert.deepEqual(
       LANE_KEYS.map((k) => agentOf(k)),
-      ["claude", "codex", "grok", "agy", "agy", "agy", "opencode", "claude", "agy"],
+      ["claude", "codex", "grok", "agy", "agy", "opencode", "claude", "agy"],
     );
   });
 });
@@ -99,7 +99,7 @@ describe("parseTiers", () => {
   it("rejects unknown lane keys", () => {
     assert.throws(() => parseTiers([["claude:haiku@medium"], ["openai:gpt-5@medium"]]), {
       message:
-        'tier 2 entry "openai:gpt-5@medium": unknown lane key "openai" (one of claude, codex, grok, agy-gemini, agy-argon, agy-3p, opencode-go, claude-credits, gemini-credits)',
+        'tier 2 entry "openai:gpt-5@medium": unknown lane key "openai" (one of claude, codex, grok, agy-gemini, agy-3p, opencode-go, claude-credits, gemini-credits)',
     });
   });
 
@@ -156,7 +156,7 @@ describe("candidates", () => {
       model: "sonnet",
       effort: "medium",
     });
-    assert.equal(candidates(1, defaultList, {}, "default").find((l) => l.key === "agy-argon")?.agent, "agy");
+    assert.equal(candidates(1, defaultList, {}, "default").find((l) => l.key === "agy-3p")?.agent, "agy");
     assert.equal(
       candidates(3, defaultList, {}, "default").find((l) => l.key === "agy-gemini")?.id,
       "agy-gemini@default:gemini-4-hydrogen",
@@ -182,10 +182,10 @@ describe("candidates", () => {
   });
 
   it("keeps the same model on different keys", () => {
-    const list = parseTiers([["agy-gemini:m@low", "agy-argon:m@medium"]]);
+    const list = parseTiers([["agy-gemini:m@low", "agy-3p:m@medium"]]);
     assert.deepEqual(
       candidates(1, list, {}, "default").map((l) => l.id),
-      ["agy-gemini@default:m", "agy-argon@default:m"],
+      ["agy-gemini@default:m", "agy-3p@default:m"],
     );
   });
 
@@ -259,7 +259,7 @@ describe("candidates", () => {
 
 describe("pinned", () => {
   const list = parseTiers([["agy-gemini:gemini-4-hydrogen@medium"]]);
-  const agyKeys = ["agy-3p", "agy-gemini", "agy-argon"] as const;
+  const agyKeys = ["agy-3p", "agy-gemini"] as const;
   const ids = (offered: Record<string, string[]>, model = "gemini-4-neon") =>
     pinned(2, model, "high", list, offered, "default", agyKeys).map((l) => l.id);
 
@@ -290,13 +290,12 @@ describe("pinned", () => {
   });
 
   it("runs an agy model only on the key of the quota group it spends, though every agy key offers it", () => {
-    const all = ["gemini-4-neon", "gemini-4-argon", "claude-opus-5-5"];
-    const offered = { "agy-gemini@default": all, "agy-argon@default": all, "agy-3p@default": all };
+    const all = ["gemini-4-neon", "claude-opus-5-5"];
+    const offered = { "agy-gemini@default": all, "agy-3p@default": all };
     const keyOf = (model: string) =>
       pinned(1, model, "high", list, offered, "default", agyKeys).map((l) => l.key);
     assert.deepEqual(keyOf("gemini-4-neon"), ["agy-gemini"]);
     assert.deepEqual(keyOf("claude-opus-5-5"), ["agy-3p"]);
-    assert.deepEqual(keyOf("gemini-4-argon"), ["agy-argon"]);
   });
 
   it("takes a credit key only through a tier entry of its own key, whatever its offered list says", () => {
