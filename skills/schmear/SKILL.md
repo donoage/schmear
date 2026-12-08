@@ -13,6 +13,17 @@ Delegate self-contained work with a clear deliverable: tests for a module, a rev
 
 Do it yourself when the task is a few lines, when it depends on context from this conversation you cannot write down, when each step needs the previous step's result, or when it needs the user to answer questions as it goes. A worker starts cold, so a task that takes longer to explain than to do is not worth handing off.
 
+## Run it in the background
+
+`delegate` blocks until every task finishes. To keep working meanwhile, launch the `schmear` subagent and give it the `delegate` arguments; it runs in the background and its result arrives on its own. Launch it with:
+
+- Claude Code: the Agent tool, `subagent_type` "schmear".
+- Codex: `spawn_agent` with `agent_type` "schmear".
+- Grok, OpenCode: the schmear subagent.
+- Antigravity: `invoke_subagent` with schmear.
+
+To follow up, message that subagent or launch a new one with the result's `session`. Call `delegate` directly only when you would wait for the result anyway.
+
 ## Write the prompt
 
 The worker sees only your `prompt` and its `cwd`. Your conversation, your plan and the files you have read are invisible to it. Write the prompt so a capable engineer new to the repo could finish without asking anything:
@@ -63,6 +74,6 @@ Each result has a `status`, the `provider`, `account` (which of your logins for 
 - `no_quota`: no subscription has quota left for that tier. Do the task yourself. For a task sent with `session`, it means that session's account is out: resend without `session` to let schmear route it elsewhere (the new worker starts without that context).
 - `cancelled`: the worker stopped early. Its directory may hold partial edits; inspect them before running the task again.
 
-To follow up with the same worker, which keeps its context, call `delegate` again with that result's `session`, the same `cwd`, a tier no higher than it ran at, and a new prompt. Each session can be resumed by only one task per call.
+To follow up with the same worker, which keeps its context, send `delegate` again (directly or through the subagent) with that result's `session`, the same `cwd`, a tier no higher than it ran at, and a new prompt. Each session can be resumed by only one task per call.
 
 If this skill is loaded but no `delegate` tool is available, schmear is not connected to this agent: tell the user to run `schmear init --yes` and restart the agent.
