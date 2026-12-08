@@ -46,7 +46,7 @@ Pick the lowest `tier` that will do the job well. Every tier above that shuts ou
 - 1: mechanical work with an exact spec, such as a rename, formatting, or simple tests.
 - 2: typical feature work, tests, reviews and research.
 - 3: hard debugging, subtle concurrency, design decisions.
-- 4 (the default list's top): the hardest problems.
+- The top tier, 4 by default (the `delegate` description names yours): the hardest problems.
 
 Independent tasks belong in one call: they run in parallel. Claude Code, Codex and Antigravity run separate `delegate` calls one at a time.
 
