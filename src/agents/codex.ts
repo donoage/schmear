@@ -166,17 +166,29 @@ function codexWindow(raw: unknown, name: string, reached: boolean): Window | str
   return window(reached ? 100 : usedPercent, resetsAtMs, kind, windowDurationMins / 60);
 }
 
-function codexIndividualWindow(raw: unknown, reached: boolean, now: number): Window | null {
+function codexIndividualPool(
+  raw: unknown,
+  reached: boolean,
+  now: number,
+): { window: Window; name?: string; usd?: { left: number; granted: number; spentMonth: number } } | null {
   if (!isRecord(raw)) return null;
   const limit = Number(raw.limit);
   const used = Number(raw.used);
   if (!Number.isFinite(limit) || !(limit > 0) || !Number.isFinite(used) || used < 0) return null;
+  const left = Math.max(0, limit - used);
   const usedPercent = reached ? 100 : Math.max(0, Math.min(100, (used / limit) * 100));
   const resetsAtMs =
     typeof raw.resetsAt === "number" && Number.isFinite(raw.resetsAt) && raw.resetsAt > 0
       ? raw.resetsAt * 1000
       : null;
-  return window(usedPercent, resetsAtMs, "period", cycleBounds(now, 1).periodHours);
+  const w = window(usedPercent, resetsAtMs, "period", cycleBounds(now, 1).periodHours);
+  const unit = typeof raw.unit === "string" ? raw.unit.toLowerCase() : "";
+  if (unit === "usd" || unit === "dollar" || unit === "dollars") {
+    return { window: w, usd: { left, granted: limit, spentMonth: used } };
+  }
+  const fmt = (n: number) => Math.round(n).toLocaleString("en-US");
+  const label = unit === "credit" || unit === "credits" ? "credits" : unit || "units";
+  return { window: w, name: `${fmt(left)} of ${fmt(limit)} ${label} left (${fmt(used)} used)` };
 }
 
 /** Maps the `account/rateLimits/read` result to a reading (spec 8.2): the pool comes from `rateLimits` only. */
@@ -207,12 +219,21 @@ export function parseCodexUsage(raw: unknown, now: number): AgentReading {
     }
   }
   if (windows.length === 0) {
-    const ind = codexIndividualWindow(limits.individualLimit, reached, now);
+    const ind = codexIndividualPool(limits.individualLimit, reached, now);
     if (ind) {
       return {
         agent: "codex",
         fetchedAt: now,
-        pools: [{ id: "codex", agent: "codex", keys: ["codex"], windows: [ind] }],
+        pools: [
+          {
+            id: "codex",
+            agent: "codex",
+            keys: ["codex"],
+            windows: [ind.window],
+            ...(ind.name ? { name: ind.name } : {}),
+            ...(ind.usd ? { usd: ind.usd } : {}),
+          },
+        ],
         warnings,
       };
     }

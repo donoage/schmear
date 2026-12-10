@@ -3417,7 +3417,7 @@ describe("cursor-agent host and worker support", () => {
       cursorBin,
       `${prelude("cursor-agent")}
 if (args[0] === "--version") { console.log("2026.12.02-test"); process.exit(0); }
-if (args[0] === "status") { console.log("✓ Logged in as test@example.com\\nTeam: Acme (id 1)"); process.exit(0); }
+if (args[0] === "status") { console.log("✓ Logged in as test@example.com\\nTeam: Acme"); process.exit(0); }
 if (args.join(" ") === "mcp list") {
   const f = ${JSON.stringify(cursorJson)};
   const s = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")).mcpServers ?? {} : {};

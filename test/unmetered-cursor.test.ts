@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { claudeAdapter, parseClaudeLimits } from "../src/agents/claude.ts";
 import { parseCodexUsage } from "../src/agents/codex.ts";
-import { cursorAdapter, parseCursorStatus } from "../src/agents/cursor.ts";
+import { cursorAdapter, parseCursorStatus, parseCursorTeamSpend } from "../src/agents/cursor.ts";
 import { route } from "../src/router.ts";
 import { ConfigSchema, cycleBounds, readCycleSpend, recordSpend } from "../src/state.ts";
 import type { Config, Lane, UsageReading } from "../src/types.ts";
@@ -18,15 +18,37 @@ describe("cursorAdapter", () => {
     assert.equal(cursorAdapter.isClient("claude-code"), false);
   });
 
-  it("parses cursor-agent status output", () => {
+  it("parses cursor-agent status output including teamId and team spend", () => {
     assert.deepEqual(parseCursorStatus("✓ Logged in as stephen.bae@dave.com\nTeam: Dave (id 8951557)\n"), {
       email: "stephen.bae@dave.com",
       plan: "Team: Dave",
+      teamId: 8951557,
     });
     assert.deepEqual(parseCursorStatus("Logged in as me@example.com\n"), {
       email: "me@example.com",
     });
     assert.equal(parseCursorStatus("Not logged in"), undefined);
+
+    const dec10 = Date.UTC(2026, 11, 10, 12, 0, 0);
+    const pool = parseCursorTeamSpend(
+      {
+        teamMemberSpend: [
+          {
+            email: "stephen.bae@dave.com",
+            overallSpendCents: 150046,
+            monthlyLimitDollars: 1500,
+            effectivePerUserLimitDollars: 1500,
+          },
+        ],
+      },
+      { planInfo: { billingCycleEnd: "1798761600000" } },
+      "stephen.bae@dave.com",
+      dec10,
+    );
+    assert.ok(pool);
+    assert.equal(pool.windows[0]?.remaining, 0);
+    assert.equal(pool.windows[0]?.resetsAt, 1798761600000);
+    assert.deepEqual(pool.usd, { left: 0, granted: 1500, spentMonth: 1500.46 });
   });
 
   it("launches cursor-agent in ACP mode with agent mode and model (no separate effort)", async () => {
@@ -390,6 +412,7 @@ describe("unmetered billing config and routing", () => {
     assert.equal(reading.pools.length, 1);
     assert.ok(Math.abs((reading.pools[0]?.windows[0]?.remaining ?? 0) - 0.1) < 1e-6);
     assert.equal(reading.pools[0]?.windows[0]?.resetsAt, 1798761600 * 1000);
+    assert.equal(reading.pools[0]?.name, "1,500 of 15,000 credits left (13,500 used)");
 
     const capped = parseCodexUsage(
       {
