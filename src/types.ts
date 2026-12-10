@@ -4,6 +4,11 @@ import type { ConfigSchema } from "./state.ts";
 
 export const AGENT_IDS = ["claude", "codex", "grok", "agy", "opencode"] as const;
 export type AgentId = (typeof AGENT_IDS)[number];
+/** Hosts that delegate tasks through schmear without a worker adapter. */
+export const HOST_ONLY_IDS = ["cursor"] as const;
+export type HostOnlyId = (typeof HOST_ONLY_IDS)[number];
+export const HOST_IDS = [...AGENT_IDS, ...HOST_ONLY_IDS] as const;
+export type HostId = (typeof HOST_IDS)[number];
 export const LANE_KEYS = [
   "claude",
   "codex",

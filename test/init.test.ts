@@ -164,6 +164,7 @@ const {
 } = await import("../src/init.ts");
 const { PASTE } = await import("../src/console.ts");
 const { readCommand } = await import("../src/keystore.ts");
+const { hostStatus, hostWarnings } = await import("../src/hosts.ts");
 const { stateDir } = await import("../src/state.ts");
 const { formatDate, renderQuotas } = await import("../src/view.ts");
 const { cliUsageText, snapshot: usageSnapshot } = await import("../src/server.ts");
@@ -3403,6 +3404,80 @@ describe("renderQuotas and wrap", () => {
     const styled = `  ${paint(true, "cyan", "hello")} ${paint(true, "green", "world")}`;
     assert.equal(wrap(styled, 15), styled);
     assert.equal(wrap("  alpha beta gamma", 12), "  alpha beta\n  gamma");
+  });
+});
+
+describe("cursor-agent host delegation", () => {
+  it("registers, checks status, preserves user entries, and uninstalls cursor-agent", async () => {
+    const cursorBin = join(bin, "cursor-agent");
+    const cursorJson = join(home, ".cursor", "mcp.json");
+    const cursorSkill = join(home, ".cursor", "skills", "schmear", "SKILL.md");
+    writeFileSync(
+      cursorBin,
+      `${prelude("cursor-agent")}
+if (args.join(" ") === "mcp list") {
+  const f = ${JSON.stringify(cursorJson)};
+  const s = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")).mcpServers ?? {} : {};
+  for (const name of Object.keys(s)) console.log(name + ": ready");
+}
+`,
+    );
+    chmodSync(cursorBin, 0o755);
+    mkdirSync(dirname(cursorJson), { recursive: true });
+    writeFileSync(cursorJson, JSON.stringify({ mcpServers: { other: { command: "/bin/true" } } }, null, 2));
+    mkdirSync(dirname(cliPath), { recursive: true });
+    writeFileSync(cliPath, "");
+    try {
+      const first = await runInit(true);
+      assert.match(first.out, /cursor-agent/);
+      assert.match(first.out, /Cursor\s+registered · skill installed/);
+
+      const mcp = JSON.parse(readFileSync(cursorJson, "utf8")) as {
+        mcpServers: Record<string, { command: string; args?: string[] }>;
+      };
+      assert.deepEqual(mcp.mcpServers.other, { command: "/bin/true" });
+      assert.deepEqual(mcp.mcpServers.schmear, { command: process.execPath, args: [cliPath, "serve"] });
+      assert.equal(readFileSync(cursorSkill, "utf8"), skillText);
+
+      const cfg = JSON.parse(readFileSync(configJson, "utf8")) as {
+        agents: Record<string, unknown>;
+        hosts?: Record<string, string>;
+      };
+      assert.equal("cursor@default" in cfg.agents, false);
+      assert.equal(cfg.hosts?.cursor, cursorBin);
+
+      const statuses = await hostStatus();
+      assert.ok(statuses.some((h) => h.id === "cursor" && h.status === "ok"));
+
+      const second = await runInit(true);
+      assert.match(second.out, /Cursor\s+already registered · skill current/);
+
+      // Stale command path is reported by hostStatus() and hostWarnings().
+      writeFileSync(
+        cursorJson,
+        JSON.stringify({
+          mcpServers: {
+            other: { command: "/bin/true" },
+            schmear: { command: "/nonexistent/node", args: [cliPath, "serve"] },
+          },
+        }),
+      );
+      const staleStatuses = await hostStatus();
+      assert.ok(staleStatuses.some((h) => h.id === "cursor" && h.status === "stale"));
+      const warnings = await hostWarnings();
+      assert.ok(warnings.some((w) => w.includes("Cursor can't reach schmear")));
+
+      const removed = await scripted([], (io) => uninstall({ yes: true }, io));
+      assert.match(removed.out, /Cursor\s+removed/);
+      const afterUninstall = JSON.parse(readFileSync(cursorJson, "utf8")) as {
+        mcpServers: Record<string, unknown>;
+      };
+      assert.deepEqual(afterUninstall.mcpServers, { other: { command: "/bin/true" } });
+      assert.equal(existsSync(cursorSkill), false);
+    } finally {
+      rmSync(cursorBin, { force: true });
+      rmSync(join(home, ".cursor"), { recursive: true, force: true });
+    }
   });
 });
 

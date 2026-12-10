@@ -24,7 +24,7 @@ import {
 import { appendLedger, clearKeyError, readLedger, readPoolKey, replay } from "./credit.ts";
 import { loadRouting } from "./delegate.ts";
 import { type Credit, type GoogleAccount, googleAccounts, nonUsd } from "./google.ts";
-import { HOST_CONFIGS, HOSTS, tilde } from "./hosts.ts";
+import { HOST_CONFIGS, HOST_ONLY_BINS, HOSTS, tilde } from "./hosts.ts";
 import {
   checkKey,
   deleteKey,
@@ -46,6 +46,9 @@ import {
   type CreditPoolConfig,
   creditLogin,
   DEFAULT_ACCOUNT,
+  HOST_ONLY_IDS,
+  type HostId,
+  type HostOnlyId,
   instanceId,
   keyId,
   parseCreditPool,
@@ -81,17 +84,18 @@ const TIMEOUT_S = 86_400;
 const HOST_CMD_TIMEOUT_MS = 30_000;
 
 // Global skill folders, as the `skills` CLI (github.com/vercel-labs/skills, docs/agents.md) installs them.
-const SKILL_DIRS: Record<AgentId, () => string> = {
+const SKILL_DIRS: Record<HostId, () => string> = {
   claude: () => join(homedir(), ".claude", "skills"),
   codex: () => join(homedir(), ".agents", "skills"),
   grok: () => join(grokHome(), "skills"),
   agy: () => join(homedir(), ".gemini", "config", "skills"),
   opencode: () => join(opencodeConfigDir(), "skills"),
+  cursor: () => join(homedir(), ".cursor", "skills"),
 };
 const SKILL = new URL("../skills/schmear/SKILL.md", import.meta.url);
 
 // User-level subagent definitions; the packaged `subagents/<id><ext>` is each one's source.
-const AGENT_FILES: Record<AgentId, () => string> = {
+const AGENT_FILES: Partial<Record<HostId, () => string>> = {
   claude: () => join(homedir(), ".claude", "agents", "schmear.md"),
   codex: () => join(dirname(HOST_CONFIGS.codex()), "agents", "schmear.toml"),
   grok: () => join(grokHome(), "agents", "schmear.md"),
@@ -100,11 +104,8 @@ const AGENT_FILES: Record<AgentId, () => string> = {
 };
 
 /** A host's subagent definition; Antigravity's names the server command itself, so it carries `entry`. */
-async function subagentText(id: AgentId, entry: ServerCommand): Promise<string> {
-  const text = await readFile(
-    new URL(`../subagents/${id}${extname(AGENT_FILES[id]())}`, import.meta.url),
-    "utf8",
-  );
+async function subagentText(id: HostId, path: string, entry: ServerCommand): Promise<string> {
+  const text = await readFile(new URL(`../subagents/${id}${extname(path)}`, import.meta.url), "utf8");
   return text
     .replace("{{command}}", JSON.stringify(entry.command))
     .replace("{{args}}", JSON.stringify(entry.args));
@@ -166,18 +167,26 @@ export async function init(
     const instance = parseInstance(id);
     return instance && instance.account !== DEFAULT_ACCOUNT ? [{ id, entry, ...instance }] : [];
   });
-  const { detected, accountFound } = await io.task(
+  const { detected, hostOnlyDetected, accountFound } = await io.task(
     "Looking for agent CLIs",
     async (update) => {
       let checked = 0;
-      const detected = await Promise.all(
-        ids.map(async (id) => {
-          const bin = await findExecutableOnPath(id);
-          const found = bin ? await adapters[id].find(bin) : undefined;
-          update(`Looking for agent CLIs (${++checked}/${ids.length})`);
-          return { id, bin, found };
-        }),
-      );
+      const [detected, hostOnlyDetected] = await Promise.all([
+        Promise.all(
+          ids.map(async (id) => {
+            const bin = await findExecutableOnPath(id);
+            const found = bin ? await adapters[id].find(bin) : undefined;
+            update(`Looking for agent CLIs (${++checked}/${ids.length})`);
+            return { id, bin, found };
+          }),
+        ),
+        Promise.all(
+          HOST_ONLY_IDS.map(async (id) => ({
+            id,
+            bin: await findExecutableOnPath(HOST_ONLY_BINS[id]),
+          })),
+        ),
+      ]);
       const ok = (agent: AgentId) => {
         const found = detected.find((d) => d.id === agent)?.found;
         return found !== undefined && !("error" in found);
@@ -193,13 +202,16 @@ export async function init(
             }),
         ),
       );
-      return { detected, accountFound };
+      return { detected, hostOnlyDetected, accountFound };
     },
     ({ detected }) => `Found ${detected.filter((d) => d.bin).length} of ${ids.length} agent CLIs`,
   );
-  const hosts = new Map<AgentId, string>();
+  const hosts = new Map<HostId, string>();
   const workers: AgentId[] = [];
-  const width = Math.max(...ids.map((id) => id.length));
+  const width = Math.max(
+    ...ids.map((id) => id.length),
+    ...hostOnlyDetected.filter((d) => d.bin).map((d) => HOST_ONLY_BINS[d.id].length),
+  );
   const version = (v: string) => v.match(/\d+(\.\d+)+/)?.[0] ?? v;
   const versionWidth = Math.max(
     ...detected.map((d) => (d.found && !("error" in d.found) ? version(d.found.version).length : 0)),
@@ -223,6 +235,12 @@ export async function init(
       "ok",
       `${label}  ${version(found.version).padEnd(versionWidth)}  ${paint(io.color, "dim", tilde(bin))}`,
     );
+  }
+  for (const { id, bin } of hostOnlyDetected) {
+    if (!bin) continue;
+    hosts.set(id, bin);
+    const label = HOST_ONLY_BINS[id].padEnd(width);
+    io.log("ok", `${label}  ${paint(io.color, "dim", `${tilde(bin)} · host only`)}`);
   }
   if (hosts.size === 0) {
     throw new Error(
@@ -302,7 +320,22 @@ export async function init(
       ]),
     ),
   };
-  let config: Config = { ...prior, agents };
+  const hostOnlyEntries = await Promise.all(
+    hostOnlyDetected.map(async ({ id, bin }): Promise<[HostOnlyId, string] | undefined> => {
+      if (bin) return [id, bin];
+      const stored = prior.hosts?.[id];
+      return stored && (await isExecutable(stored)) ? [id, stored] : undefined;
+    }),
+  );
+  const hostOnlyConfig = Object.fromEntries(
+    hostOnlyEntries.filter((e): e is [HostOnlyId, string] => e !== undefined),
+  ) as NonNullable<Config["hosts"]>;
+  const { hosts: _priorHosts, ...priorRest } = prior;
+  let config: Config = {
+    ...priorRest,
+    agents,
+    ...(Object.keys(hostOnlyConfig).length > 0 ? { hosts: hostOnlyConfig } : {}),
+  };
   await writeIfChanged(configPath(), `${JSON.stringify(config, null, 2)}\n`);
 
   if (!opts.yes && workers.length > 0) {
@@ -442,7 +475,7 @@ export async function init(
   const quotaText = renderQuotas(quotas, { color: io.color, width: io.width });
   if (quotaText !== "") io.log("info", quotaText);
 
-  const register: Record<AgentId, (bin: string, notes: string[]) => Promise<Outcome>> = {
+  const register: Record<HostId, (bin: string, notes: string[]) => Promise<Outcome>> = {
     claude: (bin, notes) => registerClaude(bin, entry, notes),
     codex: () =>
       registerToml(HOST_CONFIGS.codex(), {
@@ -466,14 +499,17 @@ export async function init(
         command: [entry.command, ...entry.args],
         timeout: { execution: TIMEOUT_S * 1000 },
       }),
+    cursor: () => registerJson(HOST_CONFIGS.cursor(), ["mcpServers"], { ...entry }),
   };
-  const list: Record<AgentId, string[]> = {
+  const list: Record<HostId, string[]> = {
     claude: ["mcp", "get", "schmear"],
     codex: ["mcp", "list"],
     grok: ["mcp", "list"],
     agy: ["mcp", "list"],
     opencode: ["debug", "config", "--standalone"],
+    cursor: ["mcp", "list"],
   };
+  const cliName = (id: HostId): string => (id in HOST_ONLY_BINS ? HOST_ONLY_BINS[id as HostOnlyId] : id);
   const skill = await readFile(SKILL, "utf8");
   const hostNames = [...hosts.keys()].map((id) => HOSTS[id]);
   const results = await io.task(
@@ -488,7 +524,10 @@ export async function init(
             (err: unknown) => ({ error: errorMessage(err) }),
           );
           const installed = await install(join(SKILL_DIRS[id](), "schmear", "SKILL.md"), skill);
-          const agent = await subagentText(id, entry).then((text) => install(AGENT_FILES[id](), text));
+          const agentPath = AGENT_FILES[id]?.();
+          const agent = agentPath
+            ? await subagentText(id, agentPath, entry).then((text) => install(agentPath, text))
+            : undefined;
           const listed = "outcome" in registered ? await run(bin, list[id]) : undefined;
           update(`Registering with hosts (${++doneCount}/${hosts.size}) · ${HOSTS[id]}`);
           return { id, notes, registered, installed, agent, listed };
@@ -512,23 +551,23 @@ export async function init(
       failed.push(`${host} skill`);
       io.log("error", `${host}: skill not installed (${installed.error})`);
     }
-    if ("error" in agent) {
+    if (agent && "error" in agent) {
       failed.push(`${host} subagent`);
       io.log("error", `${host}: subagent not installed (${agent.error})`);
     }
     if (listed && !(listed.ok && listed.output.includes("schmear"))) {
       io.log(
         "warn",
-        `${host.padEnd(hostWidth)}  registered, but \`${id} ${list[id].join(" ")}\` does not list schmear yet:\n${listed.output}`,
+        `${host.padEnd(hostWidth)}  registered, but \`${cliName(id)} ${list[id].join(" ")}\` does not list schmear yet:\n${listed.output}`,
       );
-    } else if ("outcome" in registered && "status" in installed && "status" in agent) {
+    } else if ("outcome" in registered && "status" in installed && (!agent || "status" in agent)) {
       const done = { added: "registered", updated: "updated", unchanged: "already registered" }[
         registered.outcome
       ];
-      io.log(
-        "ok",
-        `${host.padEnd(hostWidth)}  ${done} ${paint(io.color, "dim", `· skill ${installed.status} · agent ${agent.status}`)}`,
-      );
+      const suffix = agent
+        ? `· skill ${installed.status} · agent ${agent.status}`
+        : `· skill ${installed.status}`;
+      io.log("ok", `${host.padEnd(hostWidth)}  ${done} ${paint(io.color, "dim", suffix)}`);
     }
   }
   if (failed.length > 0) {
@@ -754,13 +793,16 @@ export async function quotaRows(
 /** `uninstall [--yes]`: removes what init and credits wrote: each host's entry, the skills and subagent definitions, config (with the Console sessions), state, the data directory's logins and adapter trees, and the API keys schmear stored. */
 export async function uninstall(opts: { yes: boolean }, io: InitIO, sys: Sys = SYS): Promise<void> {
   io.start(`schmear ${PACKAGE_VERSION} · uninstall`, "remove schmear from each host and delete local files");
-  const ids = Object.keys(HOSTS) as AgentId[];
+  const ids = Object.keys(HOSTS) as HostId[];
   const paths = [
     dirname(configPath()),
     stateDir(),
     dataDir(),
     ...ids.map((id) => join(SKILL_DIRS[id](), "schmear")),
-    ...ids.map((id) => AGENT_FILES[id]()),
+    ...ids.flatMap((id) => {
+      const path = AGENT_FILES[id]?.();
+      return path ? [path] : [];
+    }),
   ];
   // A malformed config is deleted below all the same.
   const prior = await readConfig().catch(() => undefined);
@@ -782,19 +824,20 @@ export async function uninstall(opts: { yes: boolean }, io: InitIO, sys: Sys = S
   const logins = Object.entries(prior?.agents ?? {}).flatMap(([id, e]) =>
     e.home ? [{ id, home: e.home }] : [],
   );
-  const unregister: Record<AgentId, () => Promise<boolean | undefined>> = {
+  const unregister: Record<HostId, () => Promise<boolean | undefined>> = {
     claude: unregisterClaude,
     codex: () => unregisterToml(HOST_CONFIGS.codex()),
     grok: () => unregisterToml(HOST_CONFIGS.grok()),
     agy: () => unregisterJson(HOST_CONFIGS.agy(), ["mcpServers"]),
     opencode: () => unregisterJson(HOST_CONFIGS.opencode(), ["mcp", "servers"]),
+    cursor: () => unregisterJson(HOST_CONFIGS.cursor(), ["mcpServers"]),
   };
   const removed = await io.task(
     "Removing schmear from hosts",
     async (update) => {
-      const out: Array<{ id: AgentId; status?: boolean; error?: string }> = [];
+      const out: Array<{ id: HostId; status?: boolean; error?: string }> = [];
       for (let i = 0; i < ids.length; i++) {
-        const id = ids[i] as AgentId;
+        const id = ids[i] as HostId;
         update(`Removing schmear from hosts (${i + 1}/${ids.length}) · ${HOSTS[id]}`);
         try {
           out.push({ id, status: await unregister[id]() });

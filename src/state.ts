@@ -142,6 +142,7 @@ export const ConfigSchema = z
   .strictObject({
     version: z.literal(1),
     agents: AgentsSchema,
+    hosts: z.strictObject({ cursor: z.string().min(1).optional() }).optional(), // host-only CLIs (§12)
     tiers: z.custom<string[][]>().optional(), // replaces DEFAULT_TIERS whole (§9.1)
     reserve: z.custom<Partial<Record<AgentId, number>>>().optional(), // per-driver reserve fraction (§9.2)
     maxTasks: z.int(COUNT_RULE).min(1, COUNT_RULE).optional(), // replaces DEFAULT_MAX_TASKS (§12)

@@ -2,6 +2,12 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions are 0.x until 1.0, and a minor version may break. Breaking means a change to the `delegate` or `usage` tool schemas, config `version: 1` and its keys, the lane keys in tier entries, or the CLI commands and flags.
 
+## [Unreleased]
+
+### Added
+
+- Cursor CLI (`cursor-agent`) host delegation support: `schmear init` detects `cursor-agent` on `PATH`, registers `schmear` in `~/.cursor/mcp.json`, installs the skill in `~/.cursor/skills/schmear/SKILL.md`, checks its connection in `schmear usage` / menu bar / tray apps, and removes both on `schmear uninstall`.
+
 ## [0.8.0] - 2026-12-08
 
 ### Added
