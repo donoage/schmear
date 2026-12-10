@@ -545,6 +545,9 @@ export const claudeAdapter: AgentAdapter = {
     if (isClaudeQuotaRateLimit(f.rateLimit)) {
       return "quota";
     }
+    if (/spend limit/i.test(f.message)) {
+      return "quota";
+    }
     return "failed";
   },
 };

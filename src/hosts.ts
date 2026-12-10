@@ -3,20 +3,14 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { parse as parseToml } from "smol-toml";
 import { codexConfigPath } from "./agents/codex.ts";
+import { cursorConfigDir } from "./agents/cursor.ts";
 import { grokHome } from "./agents/grok.ts";
 import { opencodeConfigDir } from "./agents/opencode.ts";
 import { readConfig } from "./state.ts";
-import {
-  AGENT_IDS,
-  DEFAULT_ACCOUNT,
-  HOST_ONLY_IDS,
-  type HostId,
-  type HostOnlyId,
-  instanceId,
-} from "./types.ts";
+import { AGENT_IDS, type AgentId, DEFAULT_ACCOUNT, instanceId } from "./types.ts";
 import { isRecord } from "./util.ts";
 
-export const HOSTS: Record<HostId, string> = {
+export const HOSTS: Record<AgentId, string> = {
   claude: "Claude Code",
   codex: "Codex",
   grok: "Grok",
@@ -25,16 +19,12 @@ export const HOSTS: Record<HostId, string> = {
   cursor: "Cursor",
 };
 
-export const HOST_ONLY_BINS: Record<HostOnlyId, string> = {
-  cursor: "cursor-agent",
-};
-
-export const HOST_CONFIGS: Record<Exclude<HostId, "claude">, () => string> = {
+export const HOST_CONFIGS: Record<Exclude<AgentId, "claude">, () => string> = {
   codex: codexConfigPath,
   grok: () => join(grokHome(), "config.toml"),
   agy: () => join(homedir(), ".gemini", "config", "mcp_config.json"),
   opencode: () => join(opencodeConfigDir(), "opencode.json"),
-  cursor: () => join(homedir(), ".cursor", "mcp.json"),
+  cursor: () => join(cursorConfigDir(), "mcp.json"),
 };
 
 export const tilde = (path: string): string =>
@@ -43,7 +33,7 @@ export const tilde = (path: string): string =>
 export type HostConnectionStatus = "ok" | "stale" | "missing";
 
 export interface HostStatus {
-  id: HostId;
+  id: AgentId;
   status: HostConnectionStatus;
 }
 
@@ -59,7 +49,7 @@ const isExistingFile = (path: unknown): Promise<boolean> =>
       )
     : Promise.resolve(false);
 
-async function readHostEntry(id: HostId): Promise<unknown> {
+async function readHostEntry(id: AgentId): Promise<unknown> {
   const path =
     id === "claude" ? join(process.env.CLAUDE_CONFIG_DIR ?? homedir(), ".claude.json") : HOST_CONFIGS[id]();
   let text: string;
@@ -83,7 +73,7 @@ async function readHostEntry(id: HostId): Promise<unknown> {
   }
 }
 
-async function checkHost(id: HostId): Promise<HostCheck> {
+async function checkHost(id: AgentId): Promise<HostCheck> {
   const entry = await readHostEntry(id);
   if (!isRecord(entry) || Array.isArray(entry)) {
     return { id, status: "missing" };
@@ -106,23 +96,14 @@ async function checkHost(id: HostId): Promise<HostCheck> {
 
 async function hostChecks(): Promise<HostCheck[]> {
   const config = await readConfig();
-  const [agentChecks, hostOnlyChecks] = await Promise.all([
-    Promise.all(
-      AGENT_IDS.map(async (id): Promise<HostCheck | undefined> => {
-        const entry = config.agents[instanceId(id, DEFAULT_ACCOUNT)];
-        if (!entry || !(await isExistingFile(entry.path))) return undefined;
-        return checkHost(id);
-      }),
-    ),
-    Promise.all(
-      HOST_ONLY_IDS.map(async (id): Promise<HostCheck | undefined> => {
-        const path = config.hosts?.[id];
-        if (!path || !(await isExistingFile(path))) return undefined;
-        return checkHost(id);
-      }),
-    ),
-  ]);
-  return [...agentChecks, ...hostOnlyChecks].filter((check): check is HostCheck => check !== undefined);
+  const checks = await Promise.all(
+    AGENT_IDS.map(async (id): Promise<HostCheck | undefined> => {
+      const entry = config.agents[instanceId(id, DEFAULT_ACCOUNT)];
+      if (!entry || !(await isExistingFile(entry.path))) return undefined;
+      return checkHost(id);
+    }),
+  );
+  return checks.filter((check): check is HostCheck => check !== undefined);
 }
 
 export async function hostStatus(): Promise<HostStatus[]> {

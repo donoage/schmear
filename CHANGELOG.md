@@ -6,7 +6,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions are 0
 
 ### Added
 
-- Cursor CLI (`cursor-agent`) host delegation support: `schmear init` detects `cursor-agent` on `PATH`, registers `schmear` in `~/.cursor/mcp.json`, installs the skill in `~/.cursor/skills/schmear/SKILL.md`, checks its connection in `schmear usage` / menu bar / tray apps, and removes both on `schmear uninstall`.
+- Cursor CLI (`cursor-agent`) host and ACP worker support: `schmear init` detects `cursor-agent` on `PATH`, registers `schmear` in `~/.cursor/mcp.json`, installs the skill and subagent in `~/.cursor/skills/schmear/SKILL.md` and `~/.cursor/agents/schmear.md`, checks its connection in `schmear usage` / menu bar / tray apps, runs delegated subtasks over `cursor-agent acp`, and removes them on `schmear uninstall`.
+- Unmetered & monthly dollar-budgeted billing accounts (`billing: "unmetered"`, `priority: "fallback" | "normal"`, `budgetUsd`, `spentUsd`, `resetDay`, `taskCapUsd` with per-cycle USD spend ledger tracking) for Enterprise/Team accounts without consumer weekly quota windows, plus `hideInactive` to hide `not configured` / `no consent` rows from usage snapshots.
 
 ## [0.8.0] - 2026-12-08
 

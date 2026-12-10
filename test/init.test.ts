@@ -443,7 +443,7 @@ describe("init", () => {
       for (const yes of [true, false]) {
         await assert.rejects(
           runInit(yes),
-          /^Error: Found none of claude, codex, grok, agy or opencode on your PATH\. Install one and sign in, then run schmear init again\.$/,
+          /^Error: Found none of claude, codex, grok, agy, opencode or cursor on your PATH\. Install one and sign in, then run schmear init again\.$/,
         );
       }
       for (const f of files) assert.equal(existsSync(f), false, f);
@@ -3407,14 +3407,17 @@ describe("renderQuotas and wrap", () => {
   });
 });
 
-describe("cursor-agent host delegation", () => {
+describe("cursor-agent host and worker support", () => {
   it("registers, checks status, preserves user entries, and uninstalls cursor-agent", async () => {
     const cursorBin = join(bin, "cursor-agent");
     const cursorJson = join(home, ".cursor", "mcp.json");
     const cursorSkill = join(home, ".cursor", "skills", "schmear", "SKILL.md");
+    const cursorAgent = join(home, ".cursor", "agents", "schmear.md");
     writeFileSync(
       cursorBin,
       `${prelude("cursor-agent")}
+if (args[0] === "--version") { console.log("2026.12.02-test"); process.exit(0); }
+if (args[0] === "status") { console.log("✓ Logged in as test@example.com\\nTeam: Acme (id 1)"); process.exit(0); }
 if (args.join(" ") === "mcp list") {
   const f = ${JSON.stringify(cursorJson)};
   const s = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")).mcpServers ?? {} : {};
@@ -3427,10 +3430,11 @@ if (args.join(" ") === "mcp list") {
     writeFileSync(cursorJson, JSON.stringify({ mcpServers: { other: { command: "/bin/true" } } }, null, 2));
     mkdirSync(dirname(cliPath), { recursive: true });
     writeFileSync(cliPath, "");
+    rmSync(configJson, { force: true });
     try {
       const first = await runInit(true);
-      assert.match(first.out, /cursor-agent/);
-      assert.match(first.out, /Cursor\s+registered · skill installed/);
+      assert.match(first.out, /cursor/);
+      assert.match(first.out, /Cursor\s+registered · skill installed · agent installed/);
 
       const mcp = JSON.parse(readFileSync(cursorJson, "utf8")) as {
         mcpServers: Record<string, { command: string; args?: string[] }>;
@@ -3438,19 +3442,19 @@ if (args.join(" ") === "mcp list") {
       assert.deepEqual(mcp.mcpServers.other, { command: "/bin/true" });
       assert.deepEqual(mcp.mcpServers.schmear, { command: process.execPath, args: [cliPath, "serve"] });
       assert.equal(readFileSync(cursorSkill, "utf8"), skillText);
+      assert.equal(existsSync(cursorAgent), true);
 
       const cfg = JSON.parse(readFileSync(configJson, "utf8")) as {
-        agents: Record<string, unknown>;
-        hosts?: Record<string, string>;
+        agents: Record<string, { consent: boolean; path: string }>;
       };
-      assert.equal("cursor@default" in cfg.agents, false);
-      assert.equal(cfg.hosts?.cursor, cursorBin);
+      assert.equal(cfg.agents["cursor@default"]?.consent, true);
+      assert.equal(cfg.agents["cursor@default"]?.path, cursorBin);
 
       const statuses = await hostStatus();
       assert.ok(statuses.some((h) => h.id === "cursor" && h.status === "ok"));
 
       const second = await runInit(true);
-      assert.match(second.out, /Cursor\s+already registered · skill current/);
+      assert.match(second.out, /Cursor\s+already registered · skill current · agent current/);
 
       // Stale command path is reported by hostStatus() and hostWarnings().
       writeFileSync(
@@ -3474,18 +3478,20 @@ if (args.join(" ") === "mcp list") {
       };
       assert.deepEqual(afterUninstall.mcpServers, { other: { command: "/bin/true" } });
       assert.equal(existsSync(cursorSkill), false);
+      assert.equal(existsSync(cursorAgent), false);
     } finally {
       rmSync(cursorBin, { force: true });
       rmSync(join(home, ".cursor"), { recursive: true, force: true });
     }
   });
 
-  it("warns with cursor-agent mcp list when listing omits schmear, and rejects cursor-only PATH with no worker subscriptions", async () => {
+  it("warns when cursor mcp list omits schmear", async () => {
     const cursorBin = join(bin, "cursor-agent");
-    const cursorJson = join(home, ".cursor", "mcp.json");
     writeFileSync(
       cursorBin,
       `${prelude("cursor-agent")}
+if (args[0] === "--version") { console.log("2026.12.02-test"); process.exit(0); }
+if (args[0] === "status") { console.log("✓ Logged in as test@example.com"); process.exit(0); }
 if (args.join(" ") === "mcp list") {
   console.log("no servers");
 }
@@ -3494,28 +3500,11 @@ if (args.join(" ") === "mcp list") {
     chmodSync(cursorBin, 0o755);
     mkdirSync(dirname(cliPath), { recursive: true });
     writeFileSync(cliPath, "");
-    const savedPath = process.env.PATH;
-    const onlyCursorDir = mkdtempSync(join(tmpdir(), "schmear-cursor-only-"));
-    const onlyCursorBin = join(onlyCursorDir, "cursor-agent");
-    writeFileSync(onlyCursorBin, readFileSync(cursorBin, "utf8"));
-    chmodSync(onlyCursorBin, 0o755);
+    rmSync(configJson, { force: true });
     try {
-      // Warning names `cursor-agent mcp list` when schmear is missing from list output.
       const res = await runInit(true);
-      assert.match(res.out, /Found \d+ of 5 agent CLIs \(\+1 host-only\)/);
-      assert.match(res.out, /`cursor-agent mcp list` does not list schmear yet/);
-
-      // With only cursor-agent on PATH (and clean config), init registers cursor-agent then fails for lack of worker subscriptions.
-      await scripted([], (io) => uninstall({ yes: true }, io));
-      process.env.PATH = onlyCursorDir;
-      await assert.rejects(
-        () => runInit(true),
-        /No subscription is turned on, so delegate has nothing to run/,
-      );
-      assert.equal(existsSync(cursorJson), true);
+      assert.match(res.out, /does not list schmear yet/);
     } finally {
-      process.env.PATH = savedPath;
-      rmSync(onlyCursorDir, { recursive: true, force: true });
       rmSync(cursorBin, { force: true });
       rmSync(join(home, ".cursor"), { recursive: true, force: true });
     }
