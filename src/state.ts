@@ -11,6 +11,8 @@ import {
   type CreditPoolConfig,
   DEFAULT_ACCOUNT,
   DEFAULT_LOGIN_ONLY,
+  HOST_ONLY_IDS,
+  type HostOnlyId,
   instanceId,
   keyId,
   LANE_KEYS,
@@ -137,12 +139,19 @@ const AgentsSchema = z.preprocess(
 
 const COUNT_RULE = "must be a whole number of at least 1";
 
+const HostOnlySchema = z.strictObject(
+  Object.fromEntries(HOST_ONLY_IDS.map((id) => [id, z.string().min(1).optional()])) as Record<
+    HostOnlyId,
+    z.ZodOptional<z.ZodString>
+  >,
+);
+
 /** ~/.config/schmear/config.json. `credits` is checked only as an object here: an invalid entry skips only its pool when read (§13). */
 export const ConfigSchema = z
   .strictObject({
     version: z.literal(1),
     agents: AgentsSchema,
-    hosts: z.strictObject({ cursor: z.string().min(1).optional() }).optional(), // host-only CLIs (§12)
+    hosts: HostOnlySchema.optional(), // host-only CLIs (§12)
     tiers: z.custom<string[][]>().optional(), // replaces DEFAULT_TIERS whole (§9.1)
     reserve: z.custom<Partial<Record<AgentId, number>>>().optional(), // per-driver reserve fraction (§9.2)
     maxTasks: z.int(COUNT_RULE).min(1, COUNT_RULE).optional(), // replaces DEFAULT_MAX_TASKS (§12)

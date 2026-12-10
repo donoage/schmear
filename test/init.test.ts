@@ -3479,6 +3479,47 @@ if (args.join(" ") === "mcp list") {
       rmSync(join(home, ".cursor"), { recursive: true, force: true });
     }
   });
+
+  it("warns with cursor-agent mcp list when listing omits schmear, and rejects cursor-only PATH with no worker subscriptions", async () => {
+    const cursorBin = join(bin, "cursor-agent");
+    const cursorJson = join(home, ".cursor", "mcp.json");
+    writeFileSync(
+      cursorBin,
+      `${prelude("cursor-agent")}
+if (args.join(" ") === "mcp list") {
+  console.log("no servers");
+}
+`,
+    );
+    chmodSync(cursorBin, 0o755);
+    mkdirSync(dirname(cliPath), { recursive: true });
+    writeFileSync(cliPath, "");
+    const savedPath = process.env.PATH;
+    const onlyCursorDir = mkdtempSync(join(tmpdir(), "schmear-cursor-only-"));
+    const onlyCursorBin = join(onlyCursorDir, "cursor-agent");
+    writeFileSync(onlyCursorBin, readFileSync(cursorBin, "utf8"));
+    chmodSync(onlyCursorBin, 0o755);
+    try {
+      // Warning names `cursor-agent mcp list` when schmear is missing from list output.
+      const res = await runInit(true);
+      assert.match(res.out, /Found \d+ of 5 agent CLIs \(\+1 host-only\)/);
+      assert.match(res.out, /`cursor-agent mcp list` does not list schmear yet/);
+
+      // With only cursor-agent on PATH (and clean config), init registers cursor-agent then fails for lack of worker subscriptions.
+      await scripted([], (io) => uninstall({ yes: true }, io));
+      process.env.PATH = onlyCursorDir;
+      await assert.rejects(
+        () => runInit(true),
+        /No subscription is turned on, so delegate has nothing to run/,
+      );
+      assert.equal(existsSync(cursorJson), true);
+    } finally {
+      process.env.PATH = savedPath;
+      rmSync(onlyCursorDir, { recursive: true, force: true });
+      rmSync(cursorBin, { force: true });
+      rmSync(join(home, ".cursor"), { recursive: true, force: true });
+    }
+  });
 });
 
 describe("test isolation", () => {

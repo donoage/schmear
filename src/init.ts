@@ -204,7 +204,11 @@ export async function init(
       );
       return { detected, hostOnlyDetected, accountFound };
     },
-    ({ detected }) => `Found ${detected.filter((d) => d.bin).length} of ${ids.length} agent CLIs`,
+    ({ detected, hostOnlyDetected }) => {
+      const extra = hostOnlyDetected.filter((d) => d.bin).length;
+      const base = `Found ${detected.filter((d) => d.bin).length} of ${ids.length} agent CLIs`;
+      return extra > 0 ? `${base} (+${extra} host-only)` : base;
+    },
   );
   const hosts = new Map<HostId, string>();
   const workers: AgentId[] = [];
