@@ -3,7 +3,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { claudeAdapter } from "../src/agents/claude.ts";
+import { claudeAdapter, parseClaudeLimits } from "../src/agents/claude.ts";
+import { parseCodexUsage } from "../src/agents/codex.ts";
 import { cursorAdapter, parseCursorStatus } from "../src/agents/cursor.ts";
 import { route } from "../src/router.ts";
 import { ConfigSchema, cycleBounds, readCycleSpend, recordSpend } from "../src/state.ts";
@@ -328,5 +329,80 @@ describe("unmetered billing config and routing", () => {
     });
     assert.ok(r.assignments[0] && r.assignments[0] !== "wait");
     assert.equal(r.assignments[0].id, workLane.id);
+  });
+
+  it("auto-reads Claude Enterprise spend/extra_usage dollar limits when seven_day is absent", () => {
+    const dec10 = Date.UTC(2026, 11, 10, 12, 0, 0);
+    const exhausted = parseClaudeLimits(
+      {
+        five_hour: null,
+        seven_day: null,
+        spend: {
+          enabled: true,
+          used: { amount_minor: 70202, currency: "USD", exponent: 2 },
+          limit: { amount_minor: 70000, currency: "USD", exponent: 2 },
+        },
+      },
+      [],
+      dec10,
+    );
+    assert.equal(exhausted.error, undefined);
+    assert.equal(exhausted.pools.length, 1);
+    assert.equal(exhausted.pools[0]?.windows[0]?.remaining, 0);
+    assert.deepEqual(exhausted.pools[0]?.usd, { left: 0, granted: 700, spentMonth: 702.02 });
+
+    const partial = parseClaudeLimits(
+      {
+        seven_day: null,
+        extra_usage: { is_enabled: true, monthly_limit: 50000, used_credits: 12500, decimal_places: 2 },
+      },
+      [],
+      dec10,
+    );
+    assert.equal(partial.error, undefined);
+    assert.equal(partial.pools[0]?.windows[0]?.remaining, 0.75);
+    assert.deepEqual(partial.pools[0]?.usd, { left: 375, granted: 500, spentMonth: 125 });
+  });
+
+  it("auto-reads Codex Business individualLimit when primary/secondary windows are null", () => {
+    const dec10 = Date.UTC(2026, 11, 10, 12, 0, 0);
+    const reading = parseCodexUsage(
+      {
+        rateLimits: {
+          limitId: "codex",
+          primary: null,
+          secondary: null,
+          credits: { hasCredits: true, unlimited: false, balance: null },
+          individualLimit: {
+            unit: "credit",
+            limit: "15000",
+            used: "13500",
+            remainingPercent: 10,
+            resetsAt: 1798761600,
+          },
+          spendControlReached: false,
+          planType: "business",
+        },
+      },
+      dec10,
+    );
+    assert.equal(reading.error, undefined);
+    assert.equal(reading.pools.length, 1);
+    assert.ok(Math.abs((reading.pools[0]?.windows[0]?.remaining ?? 0) - 0.1) < 1e-6);
+    assert.equal(reading.pools[0]?.windows[0]?.resetsAt, 1798761600 * 1000);
+
+    const capped = parseCodexUsage(
+      {
+        rateLimits: {
+          limitId: "codex",
+          primary: null,
+          secondary: null,
+          individualLimit: { limit: "15000", used: "12000", resetsAt: 1798761600 },
+          spendControlReached: true,
+        },
+      },
+      dec10,
+    );
+    assert.equal(capped.pools[0]?.windows[0]?.remaining, 0);
   });
 });
