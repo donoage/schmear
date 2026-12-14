@@ -285,9 +285,14 @@ describe("pinned", () => {
     assert.deepEqual(ids({ "agy-gemini@default": ["gemini-4-hydrogen"] }), []);
   });
 
-  it("with no known list, takes a key only when some tier entry names it with the model", () => {
-    assert.deepEqual(ids({}), []);
+  it("with no known list, takes the model's own key or a key a tier entry names with it", () => {
+    assert.deepEqual(ids({}), ["agy-gemini@default:gemini-4-neon"]);
     assert.deepEqual(ids({}, "gemini-4-hydrogen"), ["agy-gemini@default:gemini-4-hydrogen"]);
+    // A key out of every tier still takes a pin after its list expires, so the run can write a fresh one.
+    assert.deepEqual(
+      pinned(1, "m", "low", list, {}, "default", ["codex"]).map((l) => l.id),
+      ["codex@default:m"],
+    );
   });
 
   it("runs an agy model only on the key of the quota group it spends, though every agy key offers it", () => {

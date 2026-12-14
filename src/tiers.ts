@@ -126,8 +126,8 @@ export const agySiblingKey = (key: LaneKey): LaneKey | null =>
  * A task pinned to `model@effort` (§6): one lane per key of `keys`, in `LANE_KEYS` order, whose key lists the model
  * in some tier or is the model's own key (`agyKeyOf` for agy's subscription keys; every other subscription key is its
  * agent's only one; a credit key owns no model, so only a tier entry opens its pool); a known offered list without
- * the model drops the key. For `agy-3p` / `agy-gemini`, a missing offered list falls back to the sibling agy
- * subscription key on the same account. Each lane carries the task's `tier`.
+ * the model drops the key, and an unknown one keeps it, since only a run on the key writes its list. For `agy-3p` /
+ * `agy-gemini`, a missing offered list falls back to the sibling agy subscription key on the same account. Each lane carries the task's `tier`.
  */
 export function pinned(
   tier: number,
@@ -144,7 +144,7 @@ export function pinned(
     const known = offered[kid] ?? (sibling ? offered[keyId(sibling, account)] : undefined);
     const entry = tiers.flat().some((e) => e.key === key && e.model === model);
     const own = !isCreditKey(key) && (agentOf(key) !== "agy" || agyKeyOf(model) === key);
-    const listed = known ? known.includes(model) && (entry || own) : entry;
+    const listed = (entry || own) && (known?.includes(model) ?? true);
     return listed ? [{ id: `${kid}:${model}`, agent: agentOf(key), account, key, tier, model, effort }] : [];
   });
 }
