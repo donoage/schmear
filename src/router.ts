@@ -12,6 +12,7 @@ import {
 
 export const FLOOR = 0.02;
 export const DEFAULT_MAX_PER_POOL = 10;
+const OUT_PREFIX = "out: ";
 const RESERVE = 0.05;
 const WAIVER_H = 2;
 const TIE = 0.05;
@@ -22,7 +23,12 @@ export interface PoolRow {
   agent: AgentId;
   pace: number | null;
   status: "ok" | `out: ${string}` | `skipped: ${string}`;
+  /** True when a `period` window (its own or a bounding unscoped pool's) is what makes this pool out. */
+  periodOut?: boolean;
 }
+
+export const isOutStatus = (status: PoolRow["status"] | undefined): boolean =>
+  status?.startsWith(OUT_PREFIX) === true;
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 
@@ -38,12 +44,14 @@ function skipReason(r: UsageReading, config: Config): string | undefined {
 function poolRow(pool: Pool, now: number, driver: AgentId | null, reserve: number): PoolRow {
   const credit = isCredit(pool);
   let out = pool.windows.length === 0 ? "no window" : undefined;
+  let periodOut = false;
   let pace = Infinity;
   let periodPace = Infinity;
   for (const w of pool.windows) {
     // A credit balance does not renew at its expiry: it stays out until the next read.
     if (credit && w.resetsAt !== null && w.resetsAt <= now) {
       out ??= "credits expired";
+      if (w.kind === "period") periodOut = true;
       continue;
     }
     const [remaining, resetsAt] =
@@ -58,13 +66,23 @@ function poolRow(pool: Pool, now: number, driver: AgentId | null, reserve: numbe
       hoursLeft > WAIVER_H
         ? reserve
         : FLOOR;
-    if (remaining - threshold <= 0)
+    if (remaining - threshold <= 0) {
       out ??= `${w.kind} window ${pct(remaining)} left, threshold ${pct(threshold)}`;
+      if (w.kind === "period") periodOut = true;
+    }
     const p = ((remaining - threshold) * w.periodHours) / Math.max(hoursLeft, MIN_H);
     pace = Math.min(pace, p);
     if (w.kind === "period") periodPace = Math.min(periodPace, p);
   }
-  if (out) return { id: pool.id, agent: pool.agent, pace: null, status: `out: ${out}` };
+  if (out) {
+    return {
+      id: pool.id,
+      agent: pool.agent,
+      pace: null,
+      status: `${OUT_PREFIX}${out}`,
+      ...(periodOut ? { periodOut: true } : {}),
+    };
+  }
   return {
     id: pool.id,
     agent: pool.agent,
@@ -124,15 +142,59 @@ export function route(input: {
         status: `skipped: ${skip}`,
       });
     }
-    for (const p of r.pools) {
+    const readingRows = r.pools.map((p) => {
       const reserve = Math.max(config.reserve?.[p.agent] ?? RESERVE, FLOOR);
-      const row = poolRow(p, now, driver, reserve);
-      if (skip) {
-        pools.push({ ...row, pace: null, status: `skipped: ${skip}` });
-      } else {
-        pools.push(row);
-        usable.push({ pool: p, pace: row.pace });
+      return { pool: p, row: poolRow(p, now, driver, reserve) };
+    });
+    // An unscoped pool (e.g. `claude@default` or an unknown-model window) bounds every other pool
+    // sharing its key on the same account: if the unscoped pool is out, those pools cannot report `ok`.
+    const unscopedOut = new Map<string, PoolRow>();
+    const unscopedPeriodOut = new Map<string, Set<string>>();
+    for (const { pool: p, row } of readingRows) {
+      if (p.models || row.pace !== null || !isOutStatus(row.status)) continue;
+      for (const k of p.keys) {
+        const kid = keyId(k, p.account);
+        // Prefer the primary key pool (e.g. `claude@default`) as the named blocker when multiple are out.
+        if (!unscopedOut.has(kid) || p.id === kid) unscopedOut.set(kid, row);
+        if (row.periodOut) {
+          const ids = unscopedPeriodOut.get(kid) ?? new Set<string>();
+          ids.add(p.id);
+          unscopedPeriodOut.set(kid, ids);
+        }
       }
+    }
+    const isPeriodBlocked = (p: Pool): boolean =>
+      p.keys.length > 0 &&
+      p.keys.every((k) => {
+        const ids = unscopedPeriodOut.get(keyId(k, p.account));
+        return ids !== undefined && [...ids].some((id) => id !== p.id);
+      });
+    for (const { pool: p, row: raw } of readingRows) {
+      if (skip) {
+        const { periodOut: _, ...rest } = raw;
+        pools.push({ ...rest, pace: null, status: `skipped: ${skip}` });
+        continue;
+      }
+      let row = raw;
+      if (row.pace !== null) {
+        const blockers = p.keys.map((k) => {
+          const b = unscopedOut.get(keyId(k, p.account));
+          return b && b.id !== p.id ? b : undefined;
+        });
+        if (blockers.every((b): b is PoolRow => b !== undefined) && blockers[0]) {
+          const blocker = blockers[0];
+          row = {
+            ...row,
+            pace: null,
+            status: `${OUT_PREFIX}bounded by ${blocker.id} (${blocker.status.slice(OUT_PREFIX.length)})`,
+            ...(isPeriodBlocked(p) ? { periodOut: true } : {}),
+          };
+        }
+      } else if (!row.periodOut && isPeriodBlocked(p)) {
+        row = { ...row, periodOut: true };
+      }
+      pools.push(row);
+      usable.push({ pool: p, pace: row.pace });
     }
   }
 
