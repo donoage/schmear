@@ -14,11 +14,11 @@ jobs:
     strategy:
       matrix:
         # A pull request runs Linux alone; main and a release (release.yml) also run macOS, at the Node floor and the newest.
-        os: ${{ fromJSON(github.event_name == 'push' && '["ubuntu-latest","macos-latest"]' || '["ubuntu-latest"]') }}
+        os: ${{ fromJSON(github.event_name == 'push' && '["ubuntu-latest","xcode-27"]' || '["ubuntu-latest"]') }}
         node: [22.18.0, 22.x, 24.x, 26.x]
         exclude:
-          - { os: macos-latest, node: 22.x }
-          - { os: macos-latest, node: 24.x }
+          - { os: xcode-27, node: 22.x }
+          - { os: xcode-27, node: 24.x }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:

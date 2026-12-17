@@ -96,7 +96,7 @@ jobs:
           TAG: ${{ github.ref_name }}
   macos-app:
     needs: [github-release, linux-app]
-    runs-on: macos-26
+    runs-on: xcode-27
     environment: release
     permissions:
       contents: write
