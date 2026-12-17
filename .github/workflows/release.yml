@@ -69,8 +69,8 @@ jobs:
       matrix:
         include:
           # The runner sets the glibc and Qt floor the README states; never -latest.
-          - { arch: x86_64, runner: ubuntu-24.04 }
-          - { arch: aarch64, runner: ubuntu-24.04-arm }
+          - { arch: x86_64, runner: ubuntu-26.04 }
+          - { arch: aarch64, runner: ubuntu-26.04-arm }
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: write

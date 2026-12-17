@@ -1,7 +1,7 @@
 #!/bin/sh
 # Fails when the binary needs a newer glibc or Qt than the README states.
 set -e
-for floor in GLIBC:2.34 Qt:6.4; do
+for floor in GLIBC:2.43 Qt:6.10; do
   name=${floor%:*} max=${floor#*:}
   v=$(objdump -T "$1" | grep -o "${name}_[0-9.]*" | cut -d_ -f2 | sort -uV | tail -n 1)
   echo "$name $v"

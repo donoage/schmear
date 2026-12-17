@@ -41,7 +41,7 @@ The menu bar and tray apps below are optional.
 
 ### macOS app
 
-Requires macOS 14+ (Sonoma) on Apple silicon. Install with Homebrew, which also installs the CLI and Node:
+Requires macOS 27+ on Apple silicon. Install with Homebrew, which also installs the CLI and Node:
 
 ```sh
 brew install --cask kevin1chun/tap/schmear
@@ -51,7 +51,7 @@ Or download the notarized `Schmear.zip` from [GitHub Releases](https://github.co
 
 ### Linux tray app
 
-Release archives for x86_64 and ARM64 run against your system's Qt and need glibc 2.34+ and Qt 6.4+: Ubuntu 24.04, Debian 12 and 13, Fedora and Arch qualify. Older systems with Qt 6.4+ can [build from source](linux/README.md#build-from-source). The CLI comes from npm and needs Node 22.18 or later:
+Release archives for x86_64 and ARM64 run against your system's Qt and need glibc 2.43+ and Qt 6.10+: Ubuntu 26.04, Fedora 44 and Arch qualify. Older systems with Qt 6.10+ can [build from source](linux/README.md#build-from-source). The CLI comes from npm and needs Node 22.18 or later:
 
 ```sh
 npm i -g schmear
@@ -60,8 +60,7 @@ npm i -g schmear
 Install the Qt runtime and curl for your distribution:
 
 ```sh
-sudo apt install curl libqt6widgets6t64 libqt6network6t64 qt6-qpa-plugins qt6-wayland  # Ubuntu 24.04
-sudo apt install curl libqt6widgets6 libqt6network6 qt6-qpa-plugins qt6-wayland        # Debian 12 and 13
+sudo apt install curl libqt6widgets6 libqt6network6 qt6-qpa-plugins qt6-wayland        # Ubuntu 26.04
 sudo dnf install curl qt6-qtbase-gui qt6-qtwayland                                     # Fedora
 sudo pacman -S --needed curl qt6-base qt6-wayland                                       # Arch
 ```

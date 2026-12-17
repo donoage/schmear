@@ -6,7 +6,7 @@ To install it, see [Linux tray app](../README.md#linux-tray-app) in the main REA
 
 ## Build from source
 
-Needs CMake 3.22+, a C++17 compiler and Qt 6.4+ (Widgets, Network, DBus); on Ubuntu 24.04 or Debian, `sudo apt install cmake g++ qt6-base-dev libgl-dev`. From the repo root:
+Needs CMake 3.22+, a C++17 compiler and Qt 6.10+ (Widgets, Network, DBus); on Ubuntu 26.04, `sudo apt install cmake g++ qt6-base-dev libgl-dev`. From the repo root:
 
 ```sh
 cmake -S linux -B linux/build -DCMAKE_BUILD_TYPE=Release && cmake --build linux/build

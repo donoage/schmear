@@ -4,7 +4,7 @@ A macOS menu bar app that shows what schmear knows (subscription pools, each acc
 
 ## Install
 
-Requires macOS 14 or later on Apple silicon, and `schmear` 0.4.0 or later on your shell's PATH (the app reads the environment of an interactive login shell once, so `.zshrc`, `.zprofile` and `.zshenv` all count).
+Requires macOS 27 or later on Apple silicon, and `schmear` 0.4.0 or later on your shell's PATH (the app reads the environment of an interactive login shell once, so `.zshrc`, `.zprofile` and `.zshenv` all count).
 
 - Homebrew, with the CLI and Node: `brew install --cask kevin1chun/tap/schmear`.
 - Or unzip `Schmear.zip` from [Releases](https://github.com/kevin1chun/schmear/releases) into Applications. Without the CLI, the popover's **Set Up in Terminal** runs `brew install kevin1chun/tap/schmear && schmear init`, or says to install Homebrew first when `brew` is missing. With the CLI but no subscriptions, it runs `schmear init`.
