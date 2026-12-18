@@ -17,23 +17,42 @@ describe("DEFAULT_TIERS", () => {
 
   it("parses cleanly", () => {
     const parsed = parseTiers(DEFAULT_TIERS);
-    assert.equal(parsed.length, 4);
+    assert.equal(parsed.length, 5);
     assert.deepEqual(parsed[0][0], { key: "claude", model: "haiku", effort: "medium" });
-    assert.deepEqual(parsed[3], [
+    assert.deepEqual(parsed[4], [
       { key: "claude", model: "fable", effort: "medium" },
-      { key: "codex", model: "gpt-6.2-sol", effort: "xhigh" },
-      { key: "agy-gemini", model: "gemini-4-neon", effort: "high" },
-      { key: "cursor", model: "gpt-6.2-sol-xhigh", effort: "xhigh" },
+      { key: "codex", model: "gpt-6.3-astra", effort: "medium" },
+      { key: "agy-gemini", model: "gemini-4-carbon", effort: "high" },
+      { key: "cursor", model: "gemini-4-neon[context=300k,reasoning_effort=high]", effort: "high" },
       { key: "claude-credits", model: "fable", effort: "medium" },
-      { key: "gemini-credits", model: "gemini-4-neon", effort: "high" },
+      { key: "gemini-credits", model: "gemini-4-carbon", effort: "high" },
     ]);
+  });
+
+  // cursor-agent ACP offers only bracketed ids, each fixing its own effort; its CLI's dashed names do not resolve.
+  it("names each cursor entry by its ACP id, whose effort matches the entry's", () => {
+    for (const e of parseTiers(DEFAULT_TIERS)
+      .flat()
+      .filter((e) => e.key === "cursor")) {
+      assert.match(
+        e.model,
+        new RegExp(`^[^[\\]]+\\[.*\\b(effort|reasoning|reasoning_effort)=${e.effort}\\b.*\\]$`),
+        e.model,
+      );
+    }
   });
 
   it("has one gemini-credits entry per tier, mirroring agy-gemini with medium raised to high", () => {
     const gemini = parseTiers(DEFAULT_TIERS).map((t) => t.filter((e) => e.key === "gemini-credits"));
     assert.deepEqual(
       gemini.map((g) => g.map((e) => `${e.model}@${e.effort}`)),
-      [["gemini-helium@high"], ["gemini-helium@high"], ["gemini-helium@high"], ["gemini-4-neon@high"]],
+      [
+        ["gemini-helium@high"],
+        ["gemini-helium@high"],
+        ["gemini-4-neon@high"],
+        ["gemini-4-neon@high"],
+        ["gemini-4-carbon@high"],
+      ],
     );
   });
 });
@@ -155,7 +174,7 @@ describe("candidates", () => {
     assert.equal(candidates(1, defaultList, {}, "default").find((l) => l.key === "agy-3p")?.agent, "agy");
     assert.equal(
       candidates(3, defaultList, {}, "default").find((l) => l.key === "agy-gemini")?.id,
-      "agy-gemini@default:gemini-helium",
+      "agy-gemini@default:gemini-4-neon",
     );
   });
 

@@ -181,8 +181,8 @@ describe("delegate validation", () => {
     await withTempDir(async (dir) => {
       await assert.rejects(run([task(dir, "  \n ")]), /tasks\[0\].*prompt/);
       await assert.rejects(
-        run([task(dir, "p", { tier: 5 })]),
-        /^Error: tasks\[0\]: tier must be an integer from 1 to 4$/,
+        run([task(dir, "p", { tier: 6 })]),
+        /^Error: tasks\[0\]: tier must be an integer from 1 to 5$/,
       );
       await assert.rejects(run([task(dir, "p", { description: "a\nb" })]), /single/);
     });

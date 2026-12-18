@@ -195,16 +195,17 @@ Usage readings are cached for up to 5 minutes. The full rules are in the [guide]
 
 ### Default tiers
 
-A task's tier is the weakest model class it may run on. Each tier is anchored to a Claude model at `medium` effort. Another provider's model qualifies when it scores at least that model on the [Artificial Analysis Intelligence Index](https://artificialanalysis.ai/) (v5.0.1; Antigravity's Gemini models on v5.1, read 2026-12-18, since Helium has only v5.1 scores) and, where [Epoch AI's Capabilities Index](https://epoch.ai/data/eci_scores.csv) rates it, is not significantly below it there (both read 2026-11-24). Each pool gets the weakest model and effort that clears the bar, by one rule. The one exception, by owner ruling: Antigravity Gemini tier 4 runs Neon, which costs far less than Carbon and codes better.
+A task's tier is the weakest model class it may run on. The five tiers are anchored to Claude: Haiku, Sonnet, Opus, Opus at `high` effort, and Fable, each at `medium` unless named. Another provider's model qualifies when it scores at least that anchor on the [Artificial Analysis Intelligence Index](https://artificialanalysis.ai/) (v5.1) and, where [Epoch AI's Capabilities Index](https://epoch.ai/data/eci_scores.csv) rates it, is not significantly below it there (both read 2026-12-18). Each pool gets the weakest model and effort that clears the bar, by one rule. The one exception, by owner ruling: Antigravity Gemini runs Neon at tiers 3 and 4, since it codes better than Helium and costs far less than Carbon.
 
-| Tier | Claude | Codex | Grok | Antigravity: Gemini | Antigravity: Claude | OpenCode Go |
-|---|---|---|---|---|---|---|
-| 1 | Haiku | GPT-6 Luna @max | Grok 4.7 | Gemini Helium | Sonnet 5.5 | GLM-5.3 @max, DeepSeek V4.1 Flash @high, Haiku 5.5, GPT-6 Luna @max, Grok 4.7 |
-| 2 | Sonnet | GPT-6.1 Terra | — | Gemini Helium | Sonnet 5.5 | — |
-| 3 | Opus | GPT-6.1 Terra @max | — | Gemini Helium @high | Opus 5.5 | — |
-| 4 | Fable | GPT-6.2 Sol @xhigh | — | Gemini 4 Neon @high | — | — |
+| Tier | Claude | Codex | Grok | Antigravity: Gemini | Antigravity: Claude | OpenCode Go | Cursor |
+|---|---|---|---|---|---|---|---|
+| 1 | Haiku | GPT-6 Luna @max | Grok 4.7 | Gemini Helium | Sonnet 5.5 | DeepSeek V4.1 Flash @high, Kimi K3.1 Pro @max, GLM-5.4 @high, MiniMax M4, Haiku 5.5, GPT-6 Luna @max, Grok 4.7 | Haiku 5.5 @high |
+| 2 | Sonnet | GPT-6.1 Terra | — | Gemini Helium | Sonnet 5.5 | DeepSeek V4.1 Flash @high, MiniMax M4 | GPT-6.1 Terra |
+| 3 | Opus | GPT-6.1 Terra @max | — | Gemini 4 Neon | Opus 5.5 | — | Opus 5.5 |
+| 4 | Opus @high | GPT-6.2 Sol | — | Gemini 4 Neon @high | Opus 5.5 @high | — | Gemini Helium @high |
+| 5 | Fable | GPT-6.3 Astra | — | Gemini 4 Carbon @high | — | — | Gemini 4 Neon @high |
 
-Entries without an effort run at `medium`. OpenCode Go lists every model that qualifies, those with the largest Go monthly limit first, since they use the least of its shared allowance; GLM-5.3 and DeepSeek V4.1 Flash are rated on AA v5.0.2, and Kimi K3.1 Pro and Qwen4 Max are left out because AA doesn't say which effort their scores were measured at. Some entries clear their bar narrowly: GPT-6.2 Sol `xhigh` ties Fable `medium` and Epoch doesn't rate it yet. Scores and the reasoning behind each entry are in [docs/research/model-tiers.md](docs/research/model-tiers.md#3-tier-list). To change the list, or the reserve your driver keeps, see [Tier configuration](docs/guide.md#tier-configuration).
+Entries without an effort run at `medium`. OpenCode Go lists every model that qualifies, those with the largest Go monthly limit first, since they use the least of its shared allowance. Cursor offers one effort per model. Some entries clear their bar narrowly: GPT-6.2 Sol and GPT-6.3 Astra tie their anchors, and Helium, MiniMax M4 and DeepSeek V4.1 Flash are not rated by Epoch yet. Scores and the reasoning behind each entry are in [docs/research/model-tiers.md](docs/research/model-tiers.md#3-tier-list). To change the list, or the reserve your driver keeps, see [Tier configuration](docs/guide.md#tier-configuration).
 
 ### Multiple accounts
 

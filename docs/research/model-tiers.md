@@ -1,6 +1,6 @@
 # Model tiers: ACP controls, pools and the tier list
 
-Gathered 2026-11-21 on the R1–R4 machine (claude 2.1.330, codex-cli 0.147.0, grok 1.0.77, agy 1.5.14; claude-agent-acp 0.109.1, codex-acp 2.9.0). Re-audited 2026-11-23 with codex-cli 0.171.0, grok 1.0.92, agy 1.5.15, claude-agent-acp 0.110.0 and codex-acp 2.10.0 (each the latest per its vendor's release page): Codex now offers GPT-6.x, Grok gained an effort option, and the other lists and every earlier AA and Epoch score are unchanged. Re-audited 2026-11-24 with agy 1.5.16, which adds Gemini 4 Carbon (low–high) to the Gemini Models pool; Epoch's ECI now rates GPT-6.x and Carbon. Re-audited 2026-11-25 with opencode 2.4.1 (signed out), which adds the `opencode-go` lane; four of its models copy ratings made for the same models elsewhere. The default list applies the spec's model-tiers decision (`docs/spec.md` Decisions) at reference effort `medium`: tier 1 Haiku, 2 Sonnet, 3 Opus, 4 Fable; the tier is a floor.
+Gathered 2026-11-21 on the R1–R4 machine (claude 2.1.330, codex-cli 0.147.0, grok 1.0.77, agy 1.5.14; claude-agent-acp 0.109.1, codex-acp 2.9.0). Re-audited 2026-11-23 with codex-cli 0.171.0, grok 1.0.92, agy 1.5.15, claude-agent-acp 0.110.0 and codex-acp 2.10.0 (each the latest per its vendor's release page): Codex now offers GPT-6.x, Grok gained an effort option, and the other lists and every earlier AA and Epoch score are unchanged. Re-audited 2026-11-24 with agy 1.5.16, which adds Gemini 4 Carbon (low–high) to the Gemini Models pool; Epoch's ECI now rates GPT-6.x and Carbon. Re-audited 2026-11-25 with opencode 2.4.1 (signed out), which adds the `opencode-go` lane; four of its models copy ratings made for the same models elsewhere. Re-audited 2026-12-18 (claude 2.1.352 with claude-agent-acp 0.117.1, codex-cli 0.174.0 with codex-acp 2.14.1, grok 1.0.106, agy 1.6.0, cursor-agent 2026.11.19, opencode 2.4.1): every score moved to AA v5.1, the list grew to five tiers, Gemini Helium replaced the deprecated Hydrogen, Codex lists GPT-6.3 Astra, Go serves GLM-5.4, MiniMax M4 and DeepSeek V4.1 Flash 1214, and Cursor's ACP offers only bracketed ids (§3). The default list anchors tier 1 to Haiku, 2 Sonnet, 3 Opus, 4 Opus `high`, 5 Fable, each at `medium` unless named; the tier is a floor.
 
 ## 1. Probe
 
@@ -107,57 +107,58 @@ Because pools differ inside agy, the list keys agy by its spec §8.4 lanes: `agy
 
 ## 3. Tier list
 
-**Reference scores.** Artificial Analysis Intelligence Index v5.0.1 per effort, from artificialanalysis.ai/models/<model>, read 2026-11-21 (Carbon 2026-11-24), and Epoch ECI with its 90% interval, from epoch.ai/data/eci_scores.csv, read 2026-11-24:
+**Reference scores.** Artificial Analysis Intelligence Index v5.1 per effort, from artificialanalysis.ai/models/<model>, and Epoch ECI with its 90% interval, from epoch.ai/data/eci_scores.csv, both read 2026-12-18. Five tiers, each anchored to a Claude model and effort:
 
-| Model | low | medium | high | xhigh | max | ECI (interval) |
-|---|---|---|---|---|---|---|
-| Haiku 5.5 (tier 1) | 19 | 25 | 30 | 35 | 36 | 160.33 (158.18–162.69) |
-| Sonnet 5.5 (tier 2) | 26 | 31 | 42 | 50 | 55 | 166.6 (163.92–169.61) |
-| Opus 5.5 (tier 3) | 35 | 48 | 52 | 57 | 59 | 168.67 (165.92–171.96) |
-| Fable 5.2 (tier 4) | 54 | 56 | 62 | 62 | 65 | 173.4 (170.04–177.22) |
+| Tier | Anchor | low | medium | high | xhigh | max | ECI (interval) |
+|---|---|---|---|---|---|---|---|
+| 1 | Haiku 5.5 @medium | 17 | 22 | 26 | 31 | 34 | 160.25 (158.23–162.55) |
+| 2 | Sonnet 5.5 @medium | 23 | 28 | 38 | 46 | 52 | 166.01 (163.55–168.85) |
+| 3 | Opus 5.5 @medium | 32 | 45 | 48 | 54 | 55 | 168.18 (165.52–171.17) |
+| 4 | Opus 5.5 @high | as tier 3 | | | | | |
+| 5 | Fable 5.2 @medium | 51 | 54 | 58 | 59 | 62 | 172.51 (169.33–176.05) |
 
-**Rule.** The list is the `medium` column of `docs/probes/grid.py`'s output. One rule applies to every lane, with one override: owner ruling 2026-12-18, `agy-gemini` tier 4 runs Neon `high` in place of Carbon `high`, since Carbon costs far more per token and codes worse.
+**Rule.** `docs/probes/grid.py` computes the list. One rule applies to every lane, with one override (owner ruling 2026-12-18): `agy-gemini` runs Neon at tiers 3 (`medium`) and 4 (`high`), where the rule picks Helium `high`, because Neon codes better and Carbon, its alternative, costs far more per token.
 
-1. Per lane, tier T holds the weakest offered `model@effort`, effort ≥ `medium`, whose AA score is at least the Claude tier-T model's score at `medium` (Haiku 25, Sonnet 31, Opus 48, Fable 56). `agy-gemini` is rated on AA v5.1 (read 2026-12-18), since Helium has only v5.1 scores, against the Claude v5.1 `medium` scores (Haiku 22, Sonnet 28, Opus 45, Fable 54).
+1. Per lane, tier T holds the weakest offered `model@effort`, effort ≥ `medium`, whose AA score is at least the tier-T anchor's (22, 28, 45, 48, 54). A tie goes to the lower effort.
 2. The chosen effort is never below `medium`. When the model lacks `medium`, it clamps to the model's highest effort, and only if that still meets the score.
 3. When an effort has no AA score, it takes the nearest lower measured score. With no lower measured score, that effort is unrated.
-4. When Epoch rates the model, the top of its ECI interval must reach the bottom of the Claude tier-T model's interval (158.18, 163.92, 165.92, 170.04); below it, the model is significantly weaker on Epoch and fails the tier. A model Epoch does not rate is judged on AA alone. ECI has one score per model, not per effort.
+4. When Epoch rates the model, the top of its ECI interval must reach the bottom of the anchor's interval (158.23, 163.55, 165.52, 165.52, 169.33); below it, the model is significantly weaker on Epoch and fails the tier. A model Epoch does not rate is judged on AA alone. ECI has one score per model, not per effort.
 
-| Model | AA v5.0.1 scores | ECI (interval) | Rating |
+| Model | AA v5.1 scores | ECI (interval) | Rating |
 |---|---|---|---|
-| haiku, sonnet, opus, fable | above | above | Definitional: tiers 1–4 at `medium` ("Model selection matrix", platform.claude.com/docs/en/about-claude/models/choosing-a-model). |
-| gpt-6-luna | low 10, medium 18, high 21, xhigh 23, max 28 | 156.45 (154.58–158.48) | `max` at tier 1 (28 ≥ 25; ECI top 158.48 ≥ 158.18, by 0.3). |
-| gpt-6.1-terra | low 29, medium 38, high 42, xhigh 45, max 51 | 167.71 (164.86–171.04) | `medium` at tier 2 (38 ≥ 31); `max` at tier 3 (51 ≥ 48). Max 51 misses tier 4. Paid plans. |
-| gpt-6.2-sol | low 41, medium 53, high 55, xhigh 56, max 57 | not listed | `xhigh` at tier 4 (56 ≥ 56, a tie, on AA alone). Weaker Codex entries already cover tiers 1–3. |
-| gpt-6.2-astra | low 46, medium 57, high 60, xhigh 62, max 62 | 172.82 (169.37–176.94) | Clears tier 4 on both indexes at `medium`, but Sol `xhigh` is weaker and also clears it. |
-| gpt-6.1-sol, gpt-6-astra | unscored | 168.61, 169.21 | Excluded: no AA score. |
-| gpt-5.6-terra, gpt-5.6-luna | Terra max 32, Luna max 24 | 160.8, 156.7 | Excluded: off OpenAI's Codex model list, labelled "Legacy" by codex-acp and deprecated by AA. |
-| grok-4.7 | low 31, high 35, xhigh 35; medium assumed 31 | 156.43 (154.51–158.52) | `medium` at tier 1 only. AA's assumed 31 ties Sonnet, but the ECI top 158.52 is under Sonnet's 163.92. |
-| gemini-helium | v5.1: low 25, medium 40, high 50, xhigh 55 | not listed | `medium` at tiers 1–2 (40 ≥ 28); `high` at tier 3 (50 ≥ 45). Xhigh 55 clears tier 4 but ties Carbon `high`, which wins at the lower effort. Agy's key mode does not offer it. |
-| gemini-4-carbon | v5.1: low 50, medium 53, high 55 | 169.05 (166.2–172.18) | The rule's tier-4 pick (`high`, 55 ≥ 54; ECI top 172.18 ≥ 170.04), replaced by Neon (owner ruling, §3 Rule). |
-| gemini-4-neon | v5.1: low 39, medium 51, high 57, xhigh 59 | 170.46 (167.55–173.8) | `high` at tier 4 by owner ruling (57 ≥ 54; ECI top 173.8 ≥ 170.04); medium 51 misses it. Helium is weaker at tiers 1–3. |
-| gemini-4-hydrogen | — | — | Excluded: deprecated, succeeded by Helium. |
-| claude-opus-5-5, claude-sonnet-5-5 via agy | Assumption: the native scores | as native | Sonnet `medium` at tiers 1–2, Opus `medium` at tier 3; capped at `high` by agy's suffix list, so none reaches tier 4. |
-| claude-haiku-5-5, gpt-6-luna, grok-4.7 via `opencode-go` | Assumption: each model's scores on `claude`, `codex` and `grok` above | as above | The same entries as there: Haiku 5.5 `medium` and Grok 4.7 `medium` at tier 1 and GPT-6 Luna `max` at tier 1. Go offers each at that effort (R46). |
-| glm-5.3 via `opencode-go` | low 23, max 32; high unscored (AA v5.0.2, artificialanalysis.ai/models/glm-5-3) | 157.1 (155.01–159.42) | `max` at tier 1 (32 ≥ 25; ECI top 159.42 ≥ 158.18). Max 32 meets Sonnet's 31 but the ECI top is under 163.92, so not tier 2. |
-| deepseek-v4.1-flash via `opencode-go` | high 29, max 32, non-reasoning 19 (AA v5.0.2, artificialanalysis.ai/models/deepseek-v4-1-flash-1017) | 159.41 (157.13–161.91), row `DeepSeek V4.1 Flash 1017` | `high` at tier 1 (29 ≥ 25; ECI top 161.91 ≥ 158.18). Go's model is the 1017 build (models.dev names it "DeepSeek V4.1 Flash 1017", released 2026-10-17); AA's undated `deepseek-v4-1-flash` page is deprecated and unscored. Not tier 2: ECI top under 163.92. |
-| glm-5.3-flash via `opencode-go` | max 28; low, high unscored | 153.77 (151.95–155.78) | Excluded: ECI top under 158.18. |
-| deepseek-v4-pro via `opencode-go` | AA's page is the 0813 build: high 21, max 23 | 150.19 (148.42–151.99), row `DeepSeek-V4-Pro` | Excluded: Go serves the April build (models.dev, released 2026-04-24), whose ECI top is under 158.18; the 0813 build's AA max 23 is under 25 too. |
-| kimi-k3.1-pro, qwen4-max via `opencode-go` | one unlabeled score each: 47, 43 | 161.2 (158.95–163.74); not listed | Excluded: AA does not say which effort its score was measured at, so it maps to none of Go's efforts (rule 3). |
-| kimi-k3, qwen3.8-max via `opencode-go` | kimi-k3 low 17, max unscored; qwen3.8-max (Go's 0803 build) unscored | 158.61 (156.66–160.8); 157.55 (155.52–159.85) | Excluded: AA marks both deprecated, and neither has a score at an effort Go offers. |
-| qwen3.8-flash, qwen3.7-plus, kimi-k2.7-code via `opencode-go` | unscored (qwen3.8-flash has no AA page; qwen3.7-plus has no score) | not listed; 147.92 (145.96–150.02); — | Excluded: unrated; kimi-k2.7-code also has no `effort` option (R46). |
-| other `opencode-go` models (MiniMax, MiMo, Hy, Step, LongCat, `gpt-5.6-luna`) | not read | not read | Excluded: unrated. The `*-contributor` Muse Spark models also train on your data and the `*-free` ones carry no allowance. |
-| cursor: `grok-4.7-medium`, `gpt-6.1-terra-medium`, `claude-opus-5-5-medium`, `gpt-6.2-sol-xhigh` (source: `cursor-agent --list-models`, 2026-12-10) | The native rows above for the same model and effort. | as native | One entry per tier, each a model the native tier already rates; Cursor's id carries the effort, which its launch ignores. Fable models are excluded: Cursor marks them NO ZDR. |
-| orchestrators | no score | no score | Excluded: unrated. |
+| haiku, sonnet, opus, fable | above | above | Definitional: the anchors ("Model selection matrix", platform.claude.com/docs/en/about-claude/models/choosing-a-model). |
+| gpt-6-luna | low 9, medium 16, high 19, xhigh 21, max 24 | 156.74 (154.92–158.75) | `max` at tier 1 (24 ≥ 22; ECI top 158.75 ≥ 158.23). |
+| gpt-6.1-terra | low 25, medium 34, high 38, xhigh 41, max 47 | 167.06 (164.38–170.05) | `medium` at tier 2 (34 ≥ 28); `max` at tier 3 (47 ≥ 45). Paid plans. |
+| gpt-6.2-sol | low 36, medium 48, high 51, xhigh 52, max 54 | 168.53 (165.66–171.72) | `medium` at tier 4 (48 ≥ 48). Max 54 ties tier 5, but Astra `medium` also scores 54 at a lower effort. |
+| gpt-6.3-astra | low 39, medium 54, high 58, xhigh 59, max 61 | 174.7 (171.04–178.85) | `medium` at tier 5 (54 ≥ 54). Released 2026-12-11; Codex lists it "if it appears in your model picker". |
+| gpt-6.2-astra, gpt-6.1-sol, gpt-6-astra, gpt-6-sol | unscored (AA: deprecated) | listed | Excluded: no AA score. |
+| grok-4.7 | low 28, high 33, xhigh 34; medium assumed 28 | 156.57 (154.76–158.54) | `medium` at tier 1 only: ECI top 158.54 is under Sonnet's 163.55. |
+| gemini-helium | low 25, medium 40, high 50, xhigh 55 | not listed | `medium` at tiers 1–2 (40 ≥ 28). The rule's pick at tiers 3–4 (`high`, 50) is overridden by Neon. Agy's key mode does not offer it. |
+| gemini-4-neon | low 39, medium 51, high 57, xhigh 59 | 170.46 (167.55–173.8) | Owner ruling: `medium` at tier 3 (51 ≥ 45), `high` at tier 4 (57 ≥ 48). |
+| gemini-4-carbon | low 50, medium 53, high 55 | 169.05 (166.2–172.18) | `high` at tier 5 (55 ≥ 54; ties Helium `xhigh` at a lower effort). Medium 53 misses it. |
+| gemini-4-hydrogen | low 22, medium 36, high 47, xhigh 50 | 165.85 (163.38–168.66) | Excluded: deprecated, succeeded by Helium. |
+| gemini-4-argon | unscored | 166.47 | Excluded: no AA score; offered only in key mode and on Go. |
+| claude-opus-5-5, claude-sonnet-5-5 via agy | Assumption: the native scores | as native | Sonnet `medium` at tiers 1–2, Opus `medium` at tier 3 and `high` at tier 4; capped at `high` by agy's suffix list, so none reaches tier 5. |
+| claude-haiku-5-5, gpt-6-luna, grok-4.7 via `opencode-go` | Assumption: the native scores | as native | Tier 1, at the efforts of their native rows (Haiku `medium`, Luna `max`, Grok `medium`). |
+| deepseek-v4.1-flash via `opencode-go` | Go's 1214 build (models.dev, released 2026-12-14): high 36, max 38; low unscored | not listed | `high` at tiers 1–2 (36 ≥ 28, AA alone). Max 38 misses tier 3. |
+| kimi-k3.1-pro via `opencode-go` | max 43 (AA's FAQ names the effort) | 161.1 (158.98–163.5) | `max` at tier 1. ECI top 163.5 is under Sonnet's 163.55. |
+| glm-5.4 via `opencode-go` | low 27, max 37; high unscored, so 27 | 157.17 (155.07–159.43) | `high` at tier 1 (27 ≥ 22; ECI top 159.43 ≥ 158.23). Not tier 2: ECI. |
+| minimax-m4 via `opencode-go` | low 37, max 43; medium–xhigh unscored, so 37 | not listed | `medium` at tiers 1–2 (37 ≥ 28, AA alone). |
+| glm-5.3, deepseek-v4-pro, kimi-k3 via `opencode-go` | unscored on v5.1 (glm-5.3, kimi-k3: AA deprecated) | listed | Excluded: no AA score. |
+| qwen4-max, glm-5.3-flash via `opencode-go` | one unlabeled score each: 39, 26 | 159.89; 153.66 | Excluded: AA does not name the effort (rule 3). |
+| other `opencode-go` models (Qwen 3.x, MiniMax M3, MiMo, Hy, Step, LongCat, Muse, `*-contributor`, `*-free`) | not rated | — | Excluded: unrated, or train on your data, or carry no allowance. |
+| cursor ids (`cursor-agent acp` 2026.11.19, probed 2026-12-18) | The native row's score at the effort fixed in the id. | as native | One id per model, its effort fixed: tier 1 Haiku 5.5 `high` (26), tier 2 GPT-6.1 Terra `medium` (34), tier 3 Opus 5.5 `medium` (45), tier 4 Helium `high` (50), tier 5 Neon `high` (57). Fable is excluded: Cursor marks it NO ZDR. |
+| composer-2.5, orchestrators | no score | no score | Excluded: unrated. |
 
-Entries are `lane:model@effort`, using the provider's own values. `claude-credits` mirrors `claude`. `opencode-go` lists every Go model that clears a tier rather than only the weakest, after `agy-3p`, ordered by the model's Go monthly limit, largest first (glm-5.3 $200, deepseek-v4.1-flash $100, the rest $15 on the Go plan; `GET https://opencode.ai/inference/go/v1/models` `go.monthly_usage`, read 2026-11-25). Go counts a request's list-price cost against that model's limit as a share of one allowance (`DOCS/console/go.mdx:118–129`), so a model with a larger limit uses less of it, and the router takes the first entry of a tier in list order (spec §9.2). The open-weight scores are AA v5.0.2, read 2026-11-25; the index shows the same Fable 5.2 `max` of 65 as v5.0.1.
+Entries are `lane:model@effort`, using the provider's own values; a `cursor` entry's model is the full ACP id, whose bracket fixes the effort. `claude-credits` mirrors `claude`; `gemini-credits` mirrors `agy-gemini` at `high` (key mode offers `low` and `high` only). `opencode-go` lists every Go model that clears a tier rather than only the weakest, after `agy-3p`, ordered by the model's Go monthly limit, largest first (deepseek-v4.1-flash $100, kimi-k3.1-pro $60, the rest $15; `GET https://opencode.ai/inference/go/v1/models` `go.monthly_usage`, read 2026-12-18), since the router takes the first entry of a tier in list order (spec §9.2).
 
 | tier | entries |
 |---|---|
-| 1 | `claude:haiku@medium`, `codex:gpt-6-luna@max`, `grok:grok-4.7@medium`, `agy-gemini:gemini-helium@medium`, `agy-3p:claude-sonnet-5-5@medium`, `opencode-go:opencode-go/glm-5.3@max`, `opencode-go:opencode-go/deepseek-v4.1-flash@high`, `opencode-go:opencode-go/claude-haiku-5-5@medium`, `opencode-go:opencode-go/gpt-6-luna@max`, `opencode-go:opencode-go/grok-4.7@medium`, `cursor:grok-4.7-medium@medium`, `claude-credits:haiku@medium` |
-| 2 | `claude:sonnet@medium`, `codex:gpt-6.1-terra@medium`, `agy-gemini:gemini-helium@medium`, `agy-3p:claude-sonnet-5-5@medium`, `cursor:gpt-6.1-terra-medium@medium`, `claude-credits:sonnet@medium` |
-| 3 | `claude:opus@medium`, `codex:gpt-6.1-terra@max`, `agy-gemini:gemini-helium@high`, `agy-3p:claude-opus-5-5@medium`, `cursor:claude-opus-5-5-medium@medium`, `claude-credits:opus@medium` |
-| 4 | `claude:fable@medium`, `codex:gpt-6.2-sol@xhigh`, `agy-gemini:gemini-4-neon@high`, `cursor:gpt-6.2-sol-xhigh@xhigh`, `claude-credits:fable@medium` |
+| 1 | `claude:haiku@medium`, `codex:gpt-6-luna@max`, `grok:grok-4.7@medium`, `agy-gemini:gemini-helium@medium`, `agy-3p:claude-sonnet-5-5@medium`, `opencode-go:opencode-go/deepseek-v4.1-flash@high`, `opencode-go:opencode-go/kimi-k3.1-pro@max`, `opencode-go:opencode-go/glm-5.4@high`, `opencode-go:opencode-go/minimax-m4@medium`, `opencode-go:opencode-go/claude-haiku-5-5@medium`, `opencode-go:opencode-go/gpt-6-luna@max`, `opencode-go:opencode-go/grok-4.7@medium`, `cursor:claude-haiku-5-5[thinking=true,context=300k,reasoning_effort=high]@high`, `claude-credits:haiku@medium`, `gemini-credits:gemini-helium@high` |
+| 2 | `claude:sonnet@medium`, `codex:gpt-6.1-terra@medium`, `agy-gemini:gemini-helium@medium`, `agy-3p:claude-sonnet-5-5@medium`, `opencode-go:opencode-go/deepseek-v4.1-flash@high`, `opencode-go:opencode-go/minimax-m4@medium`, `cursor:gpt-6.1-terra[context=272k,reasoning=medium,fast=false]@medium`, `claude-credits:sonnet@medium`, `gemini-credits:gemini-helium@high` |
+| 3 | `claude:opus@medium`, `codex:gpt-6.1-terra@max`, `agy-gemini:gemini-4-neon@medium`, `agy-3p:claude-opus-5-5@medium`, `cursor:claude-opus-5-5[context=300k,effort=medium,fast=false]@medium`, `claude-credits:opus@medium`, `gemini-credits:gemini-4-neon@high` |
+| 4 | `claude:opus@high`, `codex:gpt-6.2-sol@medium`, `agy-gemini:gemini-4-neon@high`, `agy-3p:claude-opus-5-5@high`, `cursor:gemini-helium[context=300k,reasoning_effort=high]@high`, `claude-credits:opus@high`, `gemini-credits:gemini-4-neon@high` |
+| 5 | `claude:fable@medium`, `codex:gpt-6.3-astra@medium`, `agy-gemini:gemini-4-carbon@high`, `cursor:gemini-4-neon[context=300k,reasoning_effort=high]@high`, `claude-credits:fable@medium`, `gemini-credits:gemini-4-carbon@high` |
 
 ## 4. List as data
 
@@ -165,4 +166,4 @@ The default list is `DEFAULT_TIERS` in `src/tiers.ts`, printed in `docs/guide.md
 
 ## 5. Main unresolved uncertainty
 
-The `agy-gemini` lane is rated on AA v5.1 while the others stay on v5.0.1; v5.1 scores run lower (Opus `max` 59 → 55), so within a lane the comparison is like for like, but across lanes it is not. Several entries clear their bar by a hair, on an aggregate index rather than a coding benchmark: GPT-6.2 Sol `xhigh` ties Fable `medium` at 56 and Epoch does not rate it, GPT-6 Luna's ECI interval clears Haiku's by 0.3. Rule 1 picks the weakest model that clears, so these marginal entries are exactly the ones routed to. The GPT-6.x entries also rest on the official model list rather than a probe, since the probed Free plan does not offer them; a Free-plan Codex account serves tier 1 only. The `opencode-go` entries assume Go serves each model at the quality and effort mapping its first-party lane has; no prompt has run on it. Of the open-weight models only GLM-5.3 `max` and DeepSeek V4.1 Flash `high` are rated, both at tier 1 on a v5.0.2 reading; Kimi K3.1 Pro (AA 47) and Qwen4 Max (AA 43) would rate higher but AA does not name the effort behind their single scores.
+Several entries clear their bar by a hair, on an aggregate index rather than a coding benchmark: GPT-6.2 Sol `medium` and GPT-6.3 Astra `medium` tie their anchors, GPT-6 Luna `max` clears Haiku by 2 and its ECI interval by 0.5, and Helium, MiniMax M4 and DeepSeek V4.1 Flash 1214 are judged on AA alone. Rule 1 routes to exactly these marginal entries. The GPT-6.1+ entries rest on the official Codex model list rather than a probe: the probed account offers only `gpt-6-luna` and `gpt-5.6-luna`, so it serves tier 1 only. The `opencode-go` entries assume Go serves each model at the quality its AA page measured, and Go's catalog was read signed out; no prompt has run on it. The `cursor` ids carry context and speed flags Cursor may change without notice; a changed id is dropped as not offered.

@@ -2,6 +2,16 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions are 0.x until 1.0, and a minor version may break. Breaking means a change to the `delegate` or `usage` tool schemas, config `version: 1` and its keys, the lane keys in tier entries, or the CLI commands and flags.
 
+## [Unreleased]
+
+### Changed
+
+- The default list has five tiers, anchored to Haiku, Sonnet, Opus, Opus at `high` and Fable, and every lane is re-rated on Artificial Analysis v5.1 and the current Epoch scores. Codex tier 5 runs GPT-6.3 Astra; Antigravity Gemini runs Helium at tiers 1–2, Neon at 3–4 and Carbon `high` at 5; OpenCode Go adds GLM-5.4, MiniMax M4 and Kimi K3.1 Pro and drops the deprecated GLM-5.3. A config with its own `tiers` keeps them. Tasks sent with `tier: 5` now run on the top tier, and `tier` takes 1–5.
+
+### Fixed
+
+- The default `cursor:` entries name Cursor's ACP model ids (such as `gemini-4-neon[context=300k,reasoning_effort=high]`). The old entries used the CLI's `--list-models` names, which Cursor's ACP does not offer, so default-tier tasks skipped Cursor; a test now checks the id form.
+
 ## [0.9.4] - 2026-12-18
 
 ### Changed

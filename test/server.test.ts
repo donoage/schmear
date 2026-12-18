@@ -236,7 +236,7 @@ describe("createServer", () => {
                   minLength: 1,
                   description: "Absolute path of an existing directory the worker runs in.",
                 },
-                tier: { type: "integer", minimum: 1, maximum: 4 },
+                tier: { type: "integer", minimum: 1, maximum: 5 },
                 description: {
                   type: "string",
                   minLength: 1,
@@ -626,7 +626,8 @@ describe("createServer", () => {
           "next: tier 1 → codex@default:gpt-6-luna (max)",
           "next: tier 2 → codex@default:gpt-6.1-terra (medium)",
           "next: tier 3 → codex@default:gpt-6.1-terra (max)",
-          "next: tier 4 → codex@default:gpt-6.2-sol (xhigh)",
+          "next: tier 4 → codex@default:gpt-6.2-sol (medium)",
+          "next: tier 5 → codex@default:gpt-6.3-astra (medium)",
         ].join("\n");
         await withClientServer(adapters, async (client) => {
           const result = await client.callTool({ name: "usage", arguments: {} });
@@ -1039,7 +1040,7 @@ describe("createServer", () => {
             "",
             "## agy@default\nskipped: no consent",
             "",
-            [1, 2, 3, 4].map((t) => `next: tier ${t} → none`).join("\n"),
+            [1, 2, 3, 4, 5].map((t) => `next: tier ${t} → none`).join("\n"),
           ].join("\n"),
         );
       } finally {
@@ -1188,7 +1189,7 @@ describe("createServer", () => {
 
         assert.equal((await call([])).isError, true);
         assert.equal((await call(Array.from({ length: 51 }, () => ok))).isError, true);
-        assert.equal((await call([{ ...ok, tier: 5 }])).isError, true);
+        assert.equal((await call([{ ...ok, tier: 6 }])).isError, true);
         assert.equal((await call([{ ...ok, description: "x".repeat(81) }])).isError, true);
         assert.equal((await call([{ ...ok, agents: [] }])).isError, true);
         assert.equal((await call([{ ...ok, model: "neon" }])).isError, true);

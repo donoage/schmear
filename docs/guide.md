@@ -46,7 +46,8 @@ pool agy-3p@default: period 7d 0% left, resets 2026-11-25T01:20:13.000Z | pace -
 next: tier 1 → grok@default:grok-4.7 (medium)
 next: tier 2 → claude@default:sonnet (medium)
 next: tier 3 → claude@default:opus (medium)
-next: tier 4 → claude@default:fable (medium)
+next: tier 4 → claude@default:opus (high)
+next: tier 5 → claude@default:fable (medium)
 ```
 
 ## Install
@@ -107,12 +108,14 @@ Edit the list from a script or app: `schmear tiers --json` (or `schmear tiers` w
     "grok:grok-4.7@medium",
     "agy-gemini:gemini-helium@medium",
     "agy-3p:claude-sonnet-5-5@medium",
-    "opencode-go:opencode-go/glm-5.3@max",
     "opencode-go:opencode-go/deepseek-v4.1-flash@high",
+    "opencode-go:opencode-go/kimi-k3.1-pro@max",
+    "opencode-go:opencode-go/glm-5.4@high",
+    "opencode-go:opencode-go/minimax-m4@medium",
     "opencode-go:opencode-go/claude-haiku-5-5@medium",
     "opencode-go:opencode-go/gpt-6-luna@max",
     "opencode-go:opencode-go/grok-4.7@medium",
-    "cursor:grok-4.7-medium@medium",
+    "cursor:claude-haiku-5-5[thinking=true,context=300k,reasoning_effort=high]@high",
     "claude-credits:haiku@medium",
     "gemini-credits:gemini-helium@high"
   ],
@@ -121,26 +124,37 @@ Edit the list from a script or app: `schmear tiers --json` (or `schmear tiers` w
     "codex:gpt-6.1-terra@medium",
     "agy-gemini:gemini-helium@medium",
     "agy-3p:claude-sonnet-5-5@medium",
-    "cursor:gpt-6.1-terra-medium@medium",
+    "opencode-go:opencode-go/deepseek-v4.1-flash@high",
+    "opencode-go:opencode-go/minimax-m4@medium",
+    "cursor:gpt-6.1-terra[context=272k,reasoning=medium,fast=false]@medium",
     "claude-credits:sonnet@medium",
     "gemini-credits:gemini-helium@high"
   ],
   [
     "claude:opus@medium",
     "codex:gpt-6.1-terra@max",
-    "agy-gemini:gemini-helium@high",
+    "agy-gemini:gemini-4-neon@medium",
     "agy-3p:claude-opus-5-5@medium",
-    "cursor:claude-opus-5-5-medium@medium",
+    "cursor:claude-opus-5-5[context=300k,effort=medium,fast=false]@medium",
     "claude-credits:opus@medium",
-    "gemini-credits:gemini-helium@high"
+    "gemini-credits:gemini-4-neon@high"
+  ],
+  [
+    "claude:opus@high",
+    "codex:gpt-6.2-sol@medium",
+    "agy-gemini:gemini-4-neon@high",
+    "agy-3p:claude-opus-5-5@high",
+    "cursor:gemini-helium[context=300k,reasoning_effort=high]@high",
+    "claude-credits:opus@high",
+    "gemini-credits:gemini-4-neon@high"
   ],
   [
     "claude:fable@medium",
-    "codex:gpt-6.2-sol@xhigh",
-    "agy-gemini:gemini-4-neon@high",
-    "cursor:gpt-6.2-sol-xhigh@xhigh",
+    "codex:gpt-6.3-astra@medium",
+    "agy-gemini:gemini-4-carbon@high",
+    "cursor:gemini-4-neon[context=300k,reasoning_effort=high]@high",
     "claude-credits:fable@medium",
-    "gemini-credits:gemini-4-neon@high"
+    "gemini-credits:gemini-4-carbon@high"
   ]
 ]
 ```
