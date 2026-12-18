@@ -24,6 +24,8 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    outputs:
+      tarball_sha256: ${{ steps.pack.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,16 +44,21 @@ jobs:
         run: node --input-type=module -e 'const m = await import("./src/agents/shared.ts"); console.log(await m.adapterBin("@agentclientprotocol/claude-agent-acp", "claude-agent-acp"))'
         env:
           XDG_DATA_HOME: ${{ runner.temp }}/data
+      # The tap takes the checksum of this tarball, which is the one published: the registry serves a new version minutes after publish.
+      - name: Pack
+        id: pack
+        run: |
+          npm pack --pack-destination "$RUNNER_TEMP"
+          echo "sha256=$(sha256sum "$RUNNER_TEMP"/schmear-*.tgz | awk '{print $1}')" >> "$GITHUB_OUTPUT"
       - name: Check Homebrew can install the package
         # Homebrew installs npm packages with --min-release-age=1, so a dependency published in the last day fails `brew install`.
         run: |
-          npm pack --pack-destination "$RUNNER_TEMP"
           mkdir -p "$RUNNER_TEMP/brew/lib"
           if ! npm install --dry-run --global --ignore-scripts --min-release-age=1 --prefix "$RUNNER_TEMP/brew" "$RUNNER_TEMP"/schmear-*.tgz; then
             echo "::error::a dependency is less than a day old, so brew install would fail; rerun this job once it is a day old"
             exit 1
           fi
-      - run: npm publish --provenance --access public
+      - run: npm publish "$RUNNER_TEMP"/schmear-*.tgz --provenance --access public
   github-release:
     needs: publish
     runs-on: ubuntu-latest
@@ -95,7 +102,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
   macos-app:
-    needs: [github-release, linux-app]
+    needs: [publish, github-release, linux-app]
     runs-on: xcode-27
     environment: release
     permissions:
@@ -166,13 +173,12 @@ jobs:
       - name: Update Homebrew tap
         env:
           TAG: ${{ github.ref_name }}
-        # bash -o pipefail: a failed curl must fail the step, not commit the checksum of an empty download.
+          TARBALL_SHA256: ${{ needs.publish.outputs.tarball_sha256 }}
+        # bash -o pipefail: a failed shasum must fail the step, not commit the checksum of nothing.
         shell: bash
         run: |
           VERSION="${TAG#v}"
           ZIP_SHA256="$(shasum -a 256 macos/build/Schmear.zip | awk '{print $1}')"
-          TARBALL_URL="$(npm view "schmear@$VERSION" dist.tarball)"
-          TARBALL_SHA256="$(curl -fsSL "$TARBALL_URL" | shasum -a 256 | awk '{print $1}')"
 
           VERSION="$VERSION" SHA="$TARBALL_SHA256" perl -i -pe \
             's/schmear-[0-9][^\/"]*\.tgz/schmear-$ENV{VERSION}.tgz/; s/^(\s*sha256\s+")[^"]+/$1$ENV{SHA}/' \
