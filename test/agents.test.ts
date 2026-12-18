@@ -291,12 +291,12 @@ const GROK_LANE: Lane = {
   effort: "medium",
 };
 const AGY_LANE: Lane = {
-  id: "agy-gemini@default:gemini-4-hydrogen",
+  id: "agy-gemini@default:gemini-helium",
   agent: "agy",
   account: "default",
   key: "agy-gemini",
   tier: 1,
-  model: "gemini-4-hydrogen",
+  model: "gemini-helium",
   effort: "medium",
 };
 
@@ -894,7 +894,7 @@ describe("agyAdapter", () => {
       assert.equal(spec.env.SCHMEAR_WORKER, "1");
       assert.equal(spec.env.GEMINI_API_KEY, undefined);
       assert.equal(spec.env.GOOGLE_API_KEY, undefined);
-      assert.deepEqual(spec.config, { model: "gemini-4-hydrogen", effort: "medium" });
+      assert.deepEqual(spec.config, { model: "gemini-helium", effort: "medium" });
       assert.ok(spec.failReply?.test("Working.\n⚠ agent executor error: Error 429, RESOURCE_EXHAUSTED\n"));
       assert.equal(spec.failReply?.test("Done: no agent executor error: here."), false);
     });
@@ -904,7 +904,7 @@ describe("agyAdapter", () => {
     const lane = {
       ...AGY_LANE,
       key: "gemini-credits",
-      id: "gemini-credits@work:gemini-4-hydrogen",
+      id: "gemini-credits@work:gemini-helium",
       account: "work",
     };
     const spec = await agyAdapter.launch(lane as unknown as Lane, CWD, "/usr/local/bin/agy");
@@ -913,7 +913,7 @@ describe("agyAdapter", () => {
     assert.equal(statSync(home).mode & 0o777, 0o700);
     assert.equal(spec.env.GEMINI_API_KEY, undefined);
     assert.equal(spec.authenticate, undefined);
-    assert.deepEqual(spec.config, { model: "gemini-4-hydrogen", effort: "medium" });
+    assert.deepEqual(spec.config, { model: "gemini-helium", effort: "medium" });
     assert.ok(spec.failReply);
   });
 

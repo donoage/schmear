@@ -3,12 +3,15 @@
 import json
 E = ["low", "medium", "high", "xhigh", "max"]
 REF = {1: [19, 25, 30, 35, 36], 2: [26, 31, 42, 50, 55], 3: [35, 48, 52, 57, 59], 4: [54, 56, 62, 62, 65]}
+# agy-gemini is scored on AA v5.1 (read 2026-12-18): Helium has no v5.0.1 score, so its lane uses v5.1 Claude anchors.
+REF_V51 = {1: [17, 22, 26, 31, 34], 2: [23, 28, 38, 46, 52], 3: [32, 45, 48, 54, 55], 4: [51, 54, 58, 59, 62]}
+LANE_REF = {"agy-gemini": REF_V51}
 CLAUDE = {1: "haiku", 2: "sonnet", 3: "opus", 4: "fable"}
 # Epoch ECI: the Claude anchor's interval low per tier, and each rated model's interval high. A model whose high is
 # below the anchor's low is significantly weaker on Epoch, so it fails that tier whatever its AA score. Unrated: AA only.
 ECI_FLOOR = {1: 158.18, 2: 163.92, 3: 165.92, 4: 170.04}
 ECI_HIGH = {"gpt-6-luna": 158.48, "gpt-6.1-terra": 171.04, "gpt-6.2-astra": 176.94, "grok-4.7": 158.52,
-            "gemini-4-carbon": 173.14, "gemini-4-hydrogen": 170.1,
+            "gemini-4-carbon": 172.18, "gemini-4-neon": 173.8,
             "claude-opus-5-5": 171.96, "claude-sonnet-5-5": 169.61,
             "glm-5.3": 159.42, "deepseek-v4.1-flash": 161.91, "glm-5.3-flash": 155.78}
 # lane -> model -> {effort offered on that lane: AA score or None (unmeasured)}
@@ -18,9 +21,9 @@ LANES = {
            "gpt-6.2-sol": dict(low=41, medium=53, high=55, xhigh=56, max=57),
            "gpt-6.2-astra": dict(low=46, medium=57, high=60, xhigh=62, max=62)},
  "grok": {"grok-4.7": dict(low=31, medium=None, high=35, xhigh=35)},
- "agy-gemini": {"gemini-4-neon": dict(low=44, medium=55, high=60, xhigh=61),
-                "gemini-4-carbon": dict(low=54, medium=58, high=60),
-                "gemini-4-hydrogen": dict(low=27, medium=41, high=51, xhigh=54)},
+ "agy-gemini": {"gemini-4-neon": dict(low=39, medium=51, high=57, xhigh=59),
+                "gemini-4-carbon": dict(low=50, medium=53, high=55),
+                "gemini-helium": dict(low=25, medium=40, high=50, xhigh=55)},
  "agy-3p": {"claude-opus-5-5": dict(low=35, medium=48, high=52),
             "claude-sonnet-5-5": dict(low=26, medium=31, high=42)},
  # open-weight Go models only (AA v5.0.2, read 2026-11-25); the list also carries every rated model Go offers (model-tiers.md §3)
@@ -37,6 +40,7 @@ def lower_bound(eff):  # unmeasured effort takes the nearest lower measured scor
     return out
 grid = {"claude": {str(t): {e: {"model": CLAUDE[t], "effort": e} for e in E} for t in REF}}
 for lane, models in LANES.items():
+    ref = LANE_REF.get(lane, REF)
     g = grid[lane] = {}
     for t in REF:
         g[str(t)] = {}
@@ -45,8 +49,10 @@ for lane, models in LANES.items():
             c = [(s, E.index(pe), m, pe) for m, eff in models.items()
                  if ECI_HIGH.get(m, ECI_FLOOR[t]) >= ECI_FLOOR[t]
                  for pe, s in lower_bound(eff).items()
-                 if s >= REF[t][i] and E.index(pe) >= min(i, max(E.index(x) for x in eff))]
+                 if s >= ref[t][i] and E.index(pe) >= min(i, max(E.index(x) for x in eff))]
             g[str(t)][e] = ({"model": min(c)[2], "effort": min(c)[3]} if c else None)
+# Owner ruling 2026-12-18: agy-gemini tier 4 runs Neon, not Carbon, which costs far more per token and codes worse.
+grid["agy-gemini"]["4"]["medium"] = {"model": "gemini-4-neon", "effort": "high"}
 def md(lane):
     rows = ["| tier \\ effort | " + " | ".join(E) + " |", "|---|" + "---|" * 5]
     for t in "1234":

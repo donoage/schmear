@@ -423,9 +423,9 @@ describe("delegate execution", () => {
           name: "model",
           category: "model",
           type: "select",
-          currentValue: "gemini-4-hydrogen",
+          currentValue: "gemini-helium",
           options: [
-            { value: "gemini-4-hydrogen", name: "Hydrogen" },
+            { value: "gemini-helium", name: "Helium" },
             { value: "claude-opus-5-5", name: "Opus 5.5" },
           ],
         },
@@ -438,7 +438,7 @@ describe("delegate execution", () => {
           options: [{ value: "medium", name: "Medium" }],
         },
       ];
-      writeConfig({ "agy@default": consented("agy") }, { tiers: [["agy-gemini:gemini-4-hydrogen@medium"]] });
+      writeConfig({ "agy@default": consented("agy") }, { tiers: [["agy-gemini:gemini-helium@medium"]] });
       const adapter = makeFakeAdapter({
         id: "agy",
         usage: () => ({
@@ -464,7 +464,7 @@ describe("delegate execution", () => {
         const saved = JSON.parse(readFileSync(join(stateDir(), "offered", `${kid}.json`), "utf8")) as {
           models: string[];
         };
-        assert.deepEqual(saved.models, ["gemini-4-hydrogen", "claude-opus-5-5"]);
+        assert.deepEqual(saved.models, ["gemini-helium", "claude-opus-5-5"]);
       }
     });
   });

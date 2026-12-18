@@ -41,7 +41,7 @@
     { "tier": 1, "lane": "claude:haiku", "effort": "medium" },
     { "tier": 2, "lane": null }
   ],
-  "notOffered": ["agy-gemini:gemini-4-hydrogen@medium (tier 3)"],
+  "notOffered": ["agy-gemini:gemini-helium@medium (tier 3)"],
   "tasks": [
     {
       "id": "t-running",

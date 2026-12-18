@@ -2,6 +2,12 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions are 0.x until 1.0, and a minor version may break. Breaking means a change to the `delegate` or `usage` tool schemas, config `version: 1` and its keys, the lane keys in tier entries, or the CLI commands and flags.
 
+## [0.9.4] - 2026-12-18
+
+### Changed
+
+- Default tiers 1–3 run Gemini Helium in place of the deprecated Gemini 4 Hydrogen (`medium` at tiers 1–2, `high` at tier 3), and tier 4 runs Gemini 4 Neon at `high` in place of Carbon, which costs far more and codes worse. The Antigravity Gemini lane is now rated on Artificial Analysis v5.1. Antigravity's key mode does not offer Helium yet, so `gemini-credits` serves only tier 4 until it does. A config with its own `tiers` keeps them.
+
 ## [0.9.3] - 2026-12-16
 
 ### Fixed

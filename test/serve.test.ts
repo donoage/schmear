@@ -26,8 +26,8 @@ const configOptions: NonNullable<FakeAgentScript["configOptions"]> = [
     name: "m",
     category: "model",
     type: "select",
-    currentValue: "gemini-4-hydrogen",
-    options: [{ value: "gemini-4-hydrogen", name: "gemini-4-hydrogen" }],
+    currentValue: "gemini-helium",
+    options: [{ value: "gemini-helium", name: "gemini-helium" }],
   },
   {
     id: "e",

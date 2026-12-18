@@ -1617,7 +1617,7 @@ describe("gemini-credits spend path", () => {
   const GID = "gemini-credits@x";
   const BILLING = "000000-AAAAAA-BBBBBB";
   const KEY = "gemini-test-key";
-  const MODEL = "gemini-4-hydrogen";
+  const MODEL = "gemini-helium";
   const POOL_G: CreditPoolConfig = {
     billingAccount: BILLING,
     overageOff: true,

@@ -93,7 +93,7 @@ Tested against `claude` 2.1.330, `codex` 0.147.0, `grok` 1.0.77 and `agy` 1.5.14
 
 ## Tier configuration
 
-`tiers` in `~/.config/schmear/config.json` replaces the default list whole. Each entry is `"<lane key>:<model>@<effort>"`, with a lane key from `claude`, `codex`, `grok`, `agy-gemini`, `agy-3p`, `claude-credits`, `gemini-credits` and the provider's own model and effort values. A bad entry is an error naming the tier and entry, and schmear does not start on it. Each credit pool spends only through entries of its own key: `claude-credits:` for Claude Console pools, `gemini-credits:` for Google pools. Antigravity's key mode offers only `low` and `high` effort, so each default `gemini-credits:` entry copies its tier's `agy-gemini:` entry at `high`.
+`tiers` in `~/.config/schmear/config.json` replaces the default list whole. Each entry is `"<lane key>:<model>@<effort>"`, with a lane key from `claude`, `codex`, `grok`, `agy-gemini`, `agy-3p`, `claude-credits`, `gemini-credits` and the provider's own model and effort values. A bad entry is an error naming the tier and entry, and schmear does not start on it. Each credit pool spends only through entries of its own key: `claude-credits:` for Claude Console pools, `gemini-credits:` for Google pools. Antigravity's key mode offers only `low` and `high` effort, so each default `gemini-credits:` entry copies its tier's `agy-gemini:` entry at `high`. Key mode in agy 1.6.0 does not offer Gemini Helium, so its `gemini-credits:` entries are skipped until it does.
 
 Edit the list from a script or app: `schmear tiers --json` (or `schmear tiers` when piped) prints the effective list, the defaults, the lane keys, the models each lane's account offers and `maxTasks` as JSON; `schmear tiers` in a terminal shows one row per tier; `schmear tiers set` replaces the list with the JSON array of arrays on stdin (an invalid list prints the error and changes nothing); `schmear tiers reset` restores the default. Routing uses a change at once; a host shows a new tier count after it restarts schmear.
 
@@ -105,7 +105,7 @@ Edit the list from a script or app: `schmear tiers --json` (or `schmear tiers` w
     "claude:haiku@medium",
     "codex:gpt-6-luna@max",
     "grok:grok-4.7@medium",
-    "agy-gemini:gemini-4-hydrogen@medium",
+    "agy-gemini:gemini-helium@medium",
     "agy-3p:claude-sonnet-5-5@medium",
     "opencode-go:opencode-go/glm-5.3@max",
     "opencode-go:opencode-go/deepseek-v4.1-flash@high",
@@ -114,33 +114,33 @@ Edit the list from a script or app: `schmear tiers --json` (or `schmear tiers` w
     "opencode-go:opencode-go/grok-4.7@medium",
     "cursor:grok-4.7-medium@medium",
     "claude-credits:haiku@medium",
-    "gemini-credits:gemini-4-hydrogen@high"
+    "gemini-credits:gemini-helium@high"
   ],
   [
     "claude:sonnet@medium",
     "codex:gpt-6.1-terra@medium",
-    "agy-gemini:gemini-4-hydrogen@medium",
+    "agy-gemini:gemini-helium@medium",
     "agy-3p:claude-sonnet-5-5@medium",
     "cursor:gpt-6.1-terra-medium@medium",
     "claude-credits:sonnet@medium",
-    "gemini-credits:gemini-4-hydrogen@high"
+    "gemini-credits:gemini-helium@high"
   ],
   [
     "claude:opus@medium",
     "codex:gpt-6.1-terra@max",
-    "agy-gemini:gemini-4-hydrogen@high",
+    "agy-gemini:gemini-helium@high",
     "agy-3p:claude-opus-5-5@medium",
     "cursor:claude-opus-5-5-medium@medium",
     "claude-credits:opus@medium",
-    "gemini-credits:gemini-4-hydrogen@high"
+    "gemini-credits:gemini-helium@high"
   ],
   [
     "claude:fable@medium",
     "codex:gpt-6.2-sol@xhigh",
-    "agy-gemini:gemini-4-carbon@medium",
+    "agy-gemini:gemini-4-neon@high",
     "cursor:gpt-6.2-sol-xhigh@xhigh",
     "claude-credits:fable@medium",
-    "gemini-credits:gemini-4-carbon@high"
+    "gemini-credits:gemini-4-neon@high"
   ]
 ]
 ```
@@ -154,7 +154,7 @@ This two-tier list with a 10% Claude reserve is an example, not a rating:
   "version": 1,
   "agents": { "claude@default": { "consent": true, "path": "/usr/local/bin/claude" } },
   "tiers": [
-    ["claude:sonnet@low", "codex:gpt-6.1-terra@medium", "agy-gemini:gemini-4-hydrogen@medium"],
+    ["claude:sonnet@low", "codex:gpt-6.1-terra@medium", "agy-gemini:gemini-helium@medium"],
     ["claude:opus@high", "agy-3p:claude-opus-5-5@high", "agy-gemini:gemini-4-neon@high"]
   ],
   "reserve": { "claude": 0.1 }

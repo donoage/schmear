@@ -22,10 +22,10 @@ describe("DEFAULT_TIERS", () => {
     assert.deepEqual(parsed[3], [
       { key: "claude", model: "fable", effort: "medium" },
       { key: "codex", model: "gpt-6.2-sol", effort: "xhigh" },
-      { key: "agy-gemini", model: "gemini-4-carbon", effort: "medium" },
+      { key: "agy-gemini", model: "gemini-4-neon", effort: "high" },
       { key: "cursor", model: "gpt-6.2-sol-xhigh", effort: "xhigh" },
       { key: "claude-credits", model: "fable", effort: "medium" },
-      { key: "gemini-credits", model: "gemini-4-carbon", effort: "high" },
+      { key: "gemini-credits", model: "gemini-4-neon", effort: "high" },
     ]);
   });
 
@@ -33,12 +33,7 @@ describe("DEFAULT_TIERS", () => {
     const gemini = parseTiers(DEFAULT_TIERS).map((t) => t.filter((e) => e.key === "gemini-credits"));
     assert.deepEqual(
       gemini.map((g) => g.map((e) => `${e.model}@${e.effort}`)),
-      [
-        ["gemini-4-hydrogen@high"],
-        ["gemini-4-hydrogen@high"],
-        ["gemini-4-hydrogen@high"],
-        ["gemini-4-carbon@high"],
-      ],
+      [["gemini-helium@high"], ["gemini-helium@high"], ["gemini-helium@high"], ["gemini-4-neon@high"]],
     );
   });
 });
@@ -160,7 +155,7 @@ describe("candidates", () => {
     assert.equal(candidates(1, defaultList, {}, "default").find((l) => l.key === "agy-3p")?.agent, "agy");
     assert.equal(
       candidates(3, defaultList, {}, "default").find((l) => l.key === "agy-gemini")?.id,
-      "agy-gemini@default:gemini-4-hydrogen",
+      "agy-gemini@default:gemini-helium",
     );
   });
 
@@ -222,7 +217,7 @@ describe("candidates", () => {
 
   it("works on a 2-tier list", () => {
     const two = parseTiers([
-      ["claude:sonnet@low", "codex:gpt-5.6-terra@medium", "agy-gemini:gemini-4-hydrogen@medium"],
+      ["claude:sonnet@low", "codex:gpt-5.6-terra@medium", "agy-gemini:gemini-helium@medium"],
       ["claude:opus@high", "agy-3p:claude-opus-5-5@high", "agy-gemini:gemini-4-neon@high"],
     ]);
     assert.deepEqual(
@@ -259,7 +254,7 @@ describe("candidates", () => {
 });
 
 describe("pinned", () => {
-  const list = parseTiers([["agy-gemini:gemini-4-hydrogen@medium"]]);
+  const list = parseTiers([["agy-gemini:gemini-helium@medium"]]);
   const agyKeys = ["agy-3p", "agy-gemini"] as const;
   const ids = (offered: Record<string, string[]>, model = "gemini-4-neon") =>
     pinned(2, model, "high", list, offered, "default", agyKeys).map((l) => l.id);
@@ -282,12 +277,12 @@ describe("pinned", () => {
         effort: "high",
       },
     ]);
-    assert.deepEqual(ids({ "agy-gemini@default": ["gemini-4-hydrogen"] }), []);
+    assert.deepEqual(ids({ "agy-gemini@default": ["gemini-helium"] }), []);
   });
 
   it("with no known list, takes the model's own key or a key a tier entry names with it", () => {
     assert.deepEqual(ids({}), ["agy-gemini@default:gemini-4-neon"]);
-    assert.deepEqual(ids({}, "gemini-4-hydrogen"), ["agy-gemini@default:gemini-4-hydrogen"]);
+    assert.deepEqual(ids({}, "gemini-helium"), ["agy-gemini@default:gemini-helium"]);
     // A key out of every tier still takes a pin after its list expires, so the run can write a fresh one.
     assert.deepEqual(
       pinned(1, "m", "low", list, {}, "default", ["codex"]).map((l) => l.id),

@@ -438,12 +438,12 @@ const parity: Partial<Record<AgentId, (r: Run) => Promise<void>>> = {
     const nativeStarted = takeStartedLoggers(logs);
     const spec = await adapters.agy.launch(
       {
-        id: "agy-gemini@default:gemini-4-hydrogen",
+        id: "agy-gemini@default:gemini-helium",
         agent: "agy",
         account: "default",
         key: "agy-gemini",
         tier: 1,
-        model: "gemini-4-hydrogen",
+        model: "gemini-helium",
         effort: "medium",
       },
       cwd,
