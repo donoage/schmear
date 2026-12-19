@@ -2684,14 +2684,28 @@ describe("init", () => {
       });
     });
 
-    it("refuses the same login as the default account and removes the home", async () => {
+    it("accepts the same login as the default account as its fixed handle", async () => {
       await keepConfig(async () => {
         const { out } = await menuInit(["claude", "continue", "done"], claudeWith(mine));
-        assert.equal(existsSync(join(loginsDir, "claude-work")), false);
-        assert.equal(stored().includes("claude@work"), false);
+        assert.equal(existsSync(join(loginsDir, "claude-work")), true);
+        assert.ok(stored().includes("claude@work"));
+        assert.doesNotMatch(out, /not added/);
+      });
+    });
+
+    it("refuses the same login as a labeled profile and removes the home", async () => {
+      await keepConfig(async () => {
+        const { out } = await menuInit(
+          ["claude", "continue", "claude", "continue", "done"],
+          claudeWith("twin@x.com"),
+          0,
+          ["work", "side"],
+        );
+        assert.equal(existsSync(join(loginsDir, "claude-side")), false);
+        assert.equal(stored().includes("claude@side"), false);
         assert.match(
           out,
-          /claude@work not added: that is the same login as claude@default\. Sign in with a different account\./,
+          /claude@side not added: that is the same login as claude@work\. Sign in with a different account\./,
         );
       });
     });

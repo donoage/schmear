@@ -636,6 +636,7 @@ describe("createServer", () => {
             firstTextContent(result),
             [
               "driver: claude",
+              "holder: claude@default",
               "",
               [
                 "## claude@default",
@@ -732,6 +733,7 @@ describe("createServer", () => {
       assert.equal(s.cliVersion, PACKAGE_VERSION);
       assert.ok(s.at >= now);
       assert.equal(s.driver, null);
+      assert.equal(s.holder, null);
       assert.deepEqual(s.readings, [
         {
           id: "claude@default",

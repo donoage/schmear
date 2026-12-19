@@ -156,6 +156,8 @@ export interface Snapshot {
   cliVersion: string;
   at: number;
   driver: AgentId | null;
+  /** The instance that gets the reserve and the driver tie-break: the driver's ambient login, as its labeled profile when one has it. */
+  holder: string | null;
   hosts: HostStatus[];
   readings: Array<{
     id: string;
@@ -252,8 +254,20 @@ async function usageState(
   driver: AgentId | null,
   maxAgeMs: number,
 ): Promise<Omit<Snapshot, "cliVersion" | "hosts" | "tasks">> {
-  const { config, tiers, offered, creditPools, routable, reads, readings, credits, read, lanes, routeTasks } =
-    await loadRouting(adapters);
+  const {
+    config,
+    tiers,
+    offered,
+    creditPools,
+    routable,
+    reads,
+    readings,
+    credits,
+    read,
+    lanes,
+    routeTasks,
+    holderOf,
+  } = await loadRouting(adapters);
   await Promise.all(reads.map((id) => read(id, maxAgeMs)));
   const at = Date.now();
   const none = new Set<string>();
@@ -318,7 +332,16 @@ async function usageState(
       }),
     ),
   );
-  return { version: 1, at, driver, readings: blocks, next, notOffered, notices: notices(creditBlocks, at) };
+  return {
+    version: 1,
+    at,
+    driver,
+    holder: holderOf(driver),
+    readings: blocks,
+    next,
+    notOffered,
+    notices: notices(creditBlocks, at),
+  };
 }
 
 export async function snapshot(
@@ -326,7 +349,7 @@ export async function snapshot(
   driver: AgentId | null,
   maxAgeMs: number,
 ): Promise<Snapshot> {
-  const [{ version, at, driver: d, ...rest }, hosts] = await Promise.all([
+  const [{ version, at, driver: d, holder, ...rest }, hosts] = await Promise.all([
     usageState(adapters, driver, maxAgeMs),
     hostStatus(),
   ]);
@@ -336,6 +359,7 @@ export async function snapshot(
     cliVersion: PACKAGE_VERSION,
     at,
     driver: d,
+    holder,
     hosts,
     ...rest,
     tasks: await readTasks(at - 24 * 3_600_000),
@@ -386,7 +410,12 @@ function formatSnapshot(s: Omit<Snapshot, "cliVersion" | "hosts" | "tasks">): st
   if (s.notOffered.length > 0) {
     next.push(`not offered: ${s.notOffered.join(", ")}`);
   }
-  return [`driver: ${s.driver ?? "unknown"}`, ...blocks, next.join("\n")].join("\n\n");
+  const holder = s.holder === null ? undefined : s.readings.find((r) => r.id === s.holder);
+  const head = [
+    `driver: ${s.driver ?? "unknown"}`,
+    ...(s.holder === null ? [] : [`holder: ${s.holder}${holder?.email ? ` (${holder.email})` : ""}`]),
+  ].join("\n");
+  return [head, ...blocks, next.join("\n")].join("\n\n");
 }
 
 export async function usageText(

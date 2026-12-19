@@ -326,9 +326,9 @@ export async function init(
     if (!run) {
       io.log("info", "Add more subscriptions by running `schmear init` in a terminal.");
     } else {
-      // Every login seen so far, to refuse a sign-in that returns one of them again.
+      // Every labeled login seen so far, to refuse a sign-in that returns one of them again. The default account is
+      // the ambient login, so a labeled profile on its login is allowed: it becomes that login's fixed handle.
       const known = [
-        ...workers.map((agent) => ({ id: defaultId(agent), agent, found: foundOf(agent) })),
         ...offeredAccounts.map((a) => ({ id: a.id, agent: a.agent, found: accountFound.get(a.id) })),
       ];
       const menu = [

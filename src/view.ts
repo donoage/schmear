@@ -517,7 +517,12 @@ function gutter(color: boolean, termWidth: number, wordmark: string, note: strin
 /** The `schmear usage` terminal view of `s` in init's gutter; `width` is the terminal's, gutter included. */
 export function renderUsage(s: Snapshot, opts: { color: boolean; width: number; now: number }): string {
   const { color, now } = opts;
-  const g = gutter(color, opts.width, "schmear usage", `${s.cliVersion} · driver ${s.driver ?? "unknown"}`);
+  const g = gutter(
+    color,
+    opts.width,
+    "schmear usage",
+    `${s.cliVersion} · driver ${s.driver ?? "unknown"}${s.holder === null ? "" : ` · holder ${s.holder}`}`,
+  );
 
   const quotas = renderQuotas(snapshotQuotas(s), { color, width: g.width });
   g.section(

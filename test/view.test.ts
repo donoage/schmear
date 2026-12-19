@@ -43,6 +43,7 @@ const fixture: Snapshot = {
   cliVersion: "0.4.0",
   at: now,
   driver: "claude",
+  holder: "claude@work",
   hosts: [
     { id: "claude", status: "ok" },
     { id: "codex", status: "stale" },
@@ -158,7 +159,7 @@ const fixture: Snapshot = {
 describe("renderUsage", () => {
   it("renders quotas, next lanes, tasks and broken hosts at width 100 with colour off", () => {
     const expected = [
-      "┌  schmear usage 0.4.0 · driver claude",
+      "┌  schmear usage 0.4.0 · driver claude · holder claude@work",
       "│",
       "◇  Quotas",
       "│  Claude",
