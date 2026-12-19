@@ -301,7 +301,7 @@ describe("unmetered billing config and routing", () => {
     // Expiring weekly pool wins over unmetered fallback pools.
     const r1 = route({
       now,
-      driver: null,
+      holder: null,
       readings,
       config,
       exclude: new Set(),
@@ -327,7 +327,7 @@ describe("unmetered billing config and routing", () => {
     ];
     const r2 = route({
       now,
-      driver: null,
+      holder: null,
       readings: exhaustedReadings,
       config,
       exclude: new Set(),
@@ -388,7 +388,7 @@ describe("unmetered billing config and routing", () => {
     ];
     const r = route({
       now,
-      driver: null,
+      holder: null,
       readings,
       config,
       exclude: new Set(),

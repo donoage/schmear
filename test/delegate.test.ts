@@ -16,6 +16,8 @@ import {
   formatFailureError,
   loadRouting,
   sameLogins,
+  sessionHolder,
+  usageKey,
 } from "../src/delegate.ts";
 import { configPath, readExhaustedAt, recordExhausted, stateDir, writeOffered } from "../src/state.ts";
 import { appendTask, type TaskLine } from "../src/tasks.ts";
@@ -43,18 +45,25 @@ function withTempDir<T>(fn: (dir: string) => Promise<T>): Promise<T> {
 }
 
 let xdgDir: string;
-const savedXdg = { state: process.env.XDG_STATE_HOME, config: process.env.XDG_CONFIG_HOME };
+const savedXdg = {
+  state: process.env.XDG_STATE_HOME,
+  config: process.env.XDG_CONFIG_HOME,
+  claude: process.env.CLAUDE_CONFIG_DIR,
+};
 
 beforeEach(() => {
   xdgDir = mkdtempSync(join(tmpdir(), "schmear-delegate-xdg-"));
   process.env.XDG_STATE_HOME = join(xdgDir, "state");
   process.env.XDG_CONFIG_HOME = join(xdgDir, "config");
+  // A driver session's own login would key the default reading's cache (usageKey).
+  delete process.env.CLAUDE_CONFIG_DIR;
 });
 
 afterEach(() => {
   for (const [name, value] of [
     ["XDG_STATE_HOME", savedXdg.state],
     ["XDG_CONFIG_HOME", savedXdg.config],
+    ["CLAUDE_CONFIG_DIR", savedXdg.claude],
   ] as const) {
     if (value === undefined) {
       delete process.env[name];
@@ -1145,24 +1154,44 @@ describe("routing", () => {
   });
 });
 
+const emailReading = (account: string, email?: string, error?: string): UsageReading => ({
+  agent: "claude",
+  account,
+  fetchedAt: 0,
+  pools: [],
+  warnings: [],
+  ...(email ? { email } : {}),
+  ...(error ? { error } : {}),
+});
+
 describe("sameLogins", () => {
-  const reading = (account: string, email: string): UsageReading => ({
-    agent: "claude",
-    account,
-    fetchedAt: 0,
-    pools: [],
-    warnings: [],
-    email,
-  });
-  it("marks only the later instance that shares a login", () => {
-    const [first, second] = sameLogins([
+  const reading = emailReading;
+  it("folds the default instance into the labeled one on its login, keeping input order", () => {
+    const marked = sameLogins([
       ["claude@default", reading("default", "a@example.com")],
       ["claude@work", reading("work", "a@example.com")],
     ]);
-    assert.equal(first?.[1].error, undefined);
-    assert.equal(
-      second?.[1].error,
-      "same login as claude@default (a@example.com): routing both would count one quota twice. Sign claude@work in to a different account: schmear init",
+    assert.deepEqual(
+      marked.map(([id, r]) => [id, r.error]),
+      [
+        ["claude@default", "same login as claude@work (a@example.com); routes as claude@work"],
+        ["claude@work", undefined],
+      ],
+    );
+  });
+  it("marks the later of two labeled instances on one login", () => {
+    const marked = sameLogins([
+      ["claude@default", reading("default", "b@example.com")],
+      ["claude@work", reading("work", "a@example.com")],
+      ["claude@home", reading("home", "a@example.com")],
+    ]);
+    assert.deepEqual(
+      marked.map(([, r]) => r.error),
+      [
+        undefined,
+        undefined,
+        "same login as claude@work (a@example.com): routing both would count one quota twice. Sign claude@home in to a different account: schmear init",
+      ],
     );
   });
   it("leaves different logins alone", () => {
@@ -1174,6 +1203,74 @@ describe("sameLogins", () => {
       marked.map(([, r]) => r.error),
       [undefined, undefined],
     );
+  });
+});
+
+describe("sessionHolder", () => {
+  const readings = (...rs: [string, UsageReading][]) => new Map(rs);
+  const ambient = (email?: string): [string, UsageReading] => [
+    "claude@default",
+    emailReading("default", email),
+  ];
+  it("is null without a driver", () => {
+    assert.equal(sessionHolder(null, readings(ambient("a@example.com"))), null);
+  });
+  it("is the labeled instance signed in to the ambient login", () => {
+    const rs = readings(
+      ambient("a@example.com"),
+      ["claude@k1c", emailReading("k1c", "b@example.com")],
+      ["claude@k321c", emailReading("k321c", "a@example.com")],
+    );
+    assert.equal(sessionHolder("claude", rs), "claude@k321c");
+    assert.equal(sessionHolder("codex", rs), "codex@default");
+  });
+  it("is the default instance when no labeled one matches, the email is unknown, or the match errored", () => {
+    const work = (email: string, error?: string): [string, UsageReading] => [
+      "claude@work",
+      emailReading("work", email, error),
+    ];
+    assert.equal(
+      sessionHolder("claude", readings(ambient("a@example.com"), work("b@example.com"))),
+      "claude@default",
+    );
+    assert.equal(sessionHolder("claude", readings(ambient(), work("a@example.com"))), "claude@default");
+    assert.equal(
+      sessionHolder("claude", readings(ambient("a@example.com"), work("a@example.com", "not logged in"))),
+      "claude@default",
+    );
+  });
+});
+
+describe("usageKey", () => {
+  const adapter = { home: { env: "CLAUDE_CONFIG_DIR", login: [] } } as unknown as AgentAdapter;
+  it("keys the default instance by the home env var when set", () => {
+    assert.equal(usageKey("claude@default", adapter), "claude@default");
+    process.env.CLAUDE_CONFIG_DIR = "/h/a";
+    const a = usageKey("claude@default", adapter);
+    assert.match(a, /^claude@default~[0-9a-f]{8}$/);
+    process.env.CLAUDE_CONFIG_DIR = "/h/b";
+    assert.notEqual(usageKey("claude@default", adapter), a);
+    assert.equal(usageKey("claude@work", adapter), "claude@work");
+  });
+  it("a cached default reading is not read under another ambient login", async () => {
+    cacheReading(reading("claude", 0.1));
+    let reads = 0;
+    const claude = makeFakeAdapter({
+      scriptForTask: () => ({ reply: "ok" }),
+      usage: () => {
+        reads++;
+        return reading("claude", 0.9);
+      },
+    });
+    const remaining = async () => {
+      const { read, readings } = await loadRouting({ claude });
+      await read("claude@default", 60_000);
+      return readings.get("claude@default")?.pools[0]?.windows[0]?.remaining;
+    };
+    assert.equal(await remaining(), 0.1);
+    process.env.CLAUDE_CONFIG_DIR = "/h/other";
+    assert.equal(await remaining(), 0.9);
+    assert.equal(reads, 1);
   });
 });
 

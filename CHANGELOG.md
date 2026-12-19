@@ -2,6 +2,13 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions are 0.x until 1.0, and a minor version may break. Breaking means a change to the `delegate` or `usage` tool schemas, config `version: 1` and its keys, the lane keys in tier entries, or the CLI commands and flags.
 
+## [Unreleased]
+
+### Changed
+
+- Labeled profiles are the fixed accounts: when `@default` shares a labeled profile's login, `@default` is skipped (`routes as <account>`) and the labeled profile routes, and the driver's reserve and tie-break go to that profile (the session holder) instead of `@default`. `schmear init` now accepts a labeled profile on `@default`'s login.
+- `usage` gains an additive `holder` field in its JSON snapshot, and a `holder:` line in its text.
+
 ## [0.10.0] - 2026-12-18
 
 ### Changed

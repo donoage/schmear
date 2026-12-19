@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { link, mkdir, readFile, stat, unlink, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
@@ -306,21 +306,56 @@ const readOf = (lane: Lane): string =>
   isCreditKey(lane.key) ? lane.key : instanceId(lane.agent, lane.account);
 
 /**
- * Each reading of `ordered` (one agent's instances, routing order), with an error when an earlier instance reads the
- * same login email: routing both would count one quota twice.
+ * Each reading of `ordered` (one agent's instances), with an error when another instance reads the same login email:
+ * routing both would count one quota twice. Labeled instances are compared first, in order, so a later labeled twin
+ * is refused and `@default` on a labeled login folds into it.
  */
 export function sameLogins(ordered: [string, UsageReading][]): [string, UsageReading][] {
   const first = new Map<string, string>(); // email → first instance id
-  return ordered.map(([id, r]) => {
-    if (!r.email || r.error) return [id, r];
+  const marked = new Map<string, UsageReading>();
+  const isDefault = (id: string) => parseInstance(id)?.account === DEFAULT_ACCOUNT;
+  for (const [id, r] of [
+    ...ordered.filter(([id]) => !isDefault(id)),
+    ...ordered.filter(([id]) => isDefault(id)),
+  ]) {
+    if (!r.email || r.error) continue;
     const prior = first.get(r.email);
-    if (prior === undefined) {
-      first.set(r.email, id);
-      return [id, r];
-    }
-    const error = `same login as ${prior} (${r.email}): routing both would count one quota twice. Sign ${id} in to a different account: schmear init`;
-    return [id, { ...r, error }];
-  });
+    if (prior === undefined) first.set(r.email, id);
+    else if (isDefault(id))
+      marked.set(id, { ...r, error: `same login as ${prior} (${r.email}); routes as ${prior}` });
+    else
+      marked.set(id, {
+        ...r,
+        error: `same login as ${prior} (${r.email}): routing both would count one quota twice. Sign ${id} in to a different account: schmear init`,
+      });
+  }
+  return ordered.map(([id, r]) => [id, marked.get(id) ?? r]);
+}
+
+/**
+ * The usage cache key of a subscription instance. The cache is shared across processes, and `@default` reads whatever
+ * login the agent's home env var points at, so a set one is part of its key.
+ */
+export function usageKey(instance: string, adapter: AgentAdapter | undefined): string {
+  const env = adapter?.home?.env;
+  const dir = parseInstance(instance)?.account === DEFAULT_ACCOUNT && env ? process.env[env] : undefined;
+  return dir ? `${instance}~${createHash("sha256").update(dir).digest("hex").slice(0, 8)}` : instance;
+}
+
+/**
+ * The instance that carries the reserve and wins the tie-break: the labeled instance of `driver` signed in to the
+ * ambient login (`@default`'s email), else `@default` itself.
+ */
+export function sessionHolder(driver: AgentId | null, readings: Map<string, UsageReading>): string | null {
+  if (driver === null) return null;
+  const ambient = instanceId(driver, DEFAULT_ACCOUNT);
+  const email = readings.get(ambient)?.email;
+  if (!email) return ambient;
+  for (const [id, r] of readings) {
+    const i = parseInstance(id);
+    if (i?.agent === driver && i.account !== DEFAULT_ACCOUNT && r.email === email && !r.error) return id;
+  }
+  return ambient;
 }
 
 /** Config, the tier list, the offered lists, readers of usage, and `route()` bound to them (§10 steps 1–3). Reads no usage. */
@@ -446,7 +481,7 @@ export async function loadRouting(adapters: Partial<Record<AgentId, AgentAdapter
       if (reading.error !== undefined) return { ...reading, account, pools: basePools };
       return applyExhausted({ ...reading, account, pools: await applyBudget(basePools) });
     };
-    fresh.set(instance, await usage(instance, readAccount, maxAgeMs));
+    fresh.set(instance, await usage(usageKey(instance, adapter), readAccount, maxAgeMs));
     const ordered = instances.flatMap(({ id }) => {
       const r = fresh.get(id);
       return parseInstance(id)?.agent === agent && r ? [[id, r] as [string, UsageReading]] : [];
@@ -501,10 +536,11 @@ export async function loadRouting(adapters: Partial<Record<AgentId, AgentAdapter
       }),
     ];
   };
+  const holderOf = (driver: AgentId | null) => sessionHolder(driver, readings);
   const routeTasks = (driver: AgentId | null, exclude: Set<string>, tasks: Lane[][], running: string[]) =>
     route({
       now: Date.now(),
-      driver,
+      holder: holderOf(driver),
       readings: [...routable.flatMap((id) => readings.get(id) ?? []), ...credits.values()],
       config,
       exclude,
@@ -525,6 +561,7 @@ export async function loadRouting(adapters: Partial<Record<AgentId, AgentAdapter
     loginOf,
     read,
     lanes,
+    holderOf,
     routeTasks,
   };
 }
@@ -740,7 +777,7 @@ export async function delegate(
           const inst = instanceId(agentId, current.account);
           try {
             await recordSpend(inst, costUsd);
-            await dropUsage(inst);
+            await dropUsage(usageKey(inst, adapters[agentId]));
           } catch (err) {
             notes.push(`${inst} spend ledger write failed: ${errorMessage(err)}`);
           }

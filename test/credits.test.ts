@@ -563,7 +563,7 @@ describe("readCreditPools", () => {
     });
     const routed = route({
       now,
-      driver: "claude",
+      holder: "claude@default",
       readings: [credit, codex],
       config: { version: 1, agents: { "codex@default": { consent: true, path: "/x" } } },
       exclude: new Set(),
@@ -655,7 +655,7 @@ describe("readCreditPools", () => {
       assert.equal(existsSync(ledgerFile()), false);
       const routed = route({
         now: Date.now(),
-        driver: null,
+        holder: null,
         readings: [r as NonNullable<typeof r>],
         config: { version: 1, agents: {} },
         exclude: new Set(),
@@ -681,7 +681,7 @@ describe("estimated balance", () => {
   const routes = (r: UsageReading) =>
     route({
       now: Date.now(),
-      driver: null,
+      holder: null,
       readings: [r],
       config: { version: 1, agents: {} },
       exclude: new Set(),

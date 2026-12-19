@@ -1,7 +1,6 @@
 import {
   type AgentId,
   type Config,
-  DEFAULT_ACCOUNT,
   instanceId,
   isCreditKey,
   keyId,
@@ -41,7 +40,7 @@ function skipReason(r: UsageReading, config: Config): string | undefined {
   return r.error;
 }
 
-function poolRow(pool: Pool, now: number, driver: AgentId | null, reserve: number): PoolRow {
+function poolRow(pool: Pool, now: number, holder: string | null, reserve: number): PoolRow {
   const credit = isCredit(pool);
   let out = pool.windows.length === 0 ? "no window" : undefined;
   let periodOut = false;
@@ -57,11 +56,9 @@ function poolRow(pool: Pool, now: number, driver: AgentId | null, reserve: numbe
     const [remaining, resetsAt] =
       w.resetsAt !== null && w.resetsAt <= now ? [1, null] : [w.remaining, w.resetsAt];
     const hoursLeft = resetsAt !== null ? (resetsAt - now) / 3.6e6 : w.periodHours;
-    // The driver's own login is taken to be its default account.
     const threshold =
       w.kind === "period" &&
-      pool.agent === driver &&
-      pool.account === DEFAULT_ACCOUNT &&
+      instanceId(pool.agent, pool.account) === holder &&
       !credit &&
       hoursLeft > WAIVER_H
         ? reserve
@@ -96,14 +93,14 @@ const drawsOn = (pool: Pool, key: string, account: string, model: string) =>
   pool.keys.some((k) => k === key) &&
   (!pool.models || pool.models.includes(model));
 
-// A credit lane spends a pool, not the driver's own subscription.
-const isDriver = (l: Lane, driver: AgentId | null) =>
-  l.agent === driver && l.account === DEFAULT_ACCOUNT && !isCreditKey(l.key);
+// A credit lane spends a pool, not the session holder's own subscription.
+const isHolder = (l: Lane, holder: string | null) =>
+  instanceId(l.agent, l.account) === holder && !isCreditKey(l.key);
 
 /** `undated`: the lane draws on a credit pool with no expiry. */
 type Scored = { lane: Lane; pace: number; pools: Set<string>; undated: boolean };
 
-function pick(lanes: Scored[], driver: AgentId | null, load: (l: Scored) => number): Scored | undefined {
+function pick(lanes: Scored[], holder: string | null, load: (l: Scored) => number): Scored | undefined {
   // Undated credits never outrank another lane, however high their pace (§13).
   const open = lanes.some((l) => !l.undated) ? lanes.filter((l) => !l.undated) : lanes;
   const best = Math.max(...open.map((l) => l.pace));
@@ -112,7 +109,7 @@ function pick(lanes: Scored[], driver: AgentId | null, load: (l: Scored) => numb
     (a, b) =>
       load(a) - load(b) ||
       a.lane.tier - b.lane.tier ||
-      Number(!isDriver(b.lane, driver)) - Number(!isDriver(a.lane, driver)) ||
+      Number(!isHolder(b.lane, holder)) - Number(!isHolder(a.lane, holder)) ||
       b.pace - a.pace ||
       (a.lane.id < b.lane.id ? -1 : a.lane.id > b.lane.id ? 1 : 0),
   );
@@ -122,14 +119,14 @@ function pick(lanes: Scored[], driver: AgentId | null, load: (l: Scored) => numb
 /** Pure: assigns each task the lane whose pools most need spending (§9.2). */
 export function route(input: {
   now: number;
-  driver: AgentId | null;
+  holder: string | null; // instance id of the session holder (delegate.ts sessionHolder)
   readings: UsageReading[];
   config: Config;
   exclude: Set<string>; // lane ids or key ids
   running: string[]; // lane id of each task already holding a lane, in this process or another
   tasks: Lane[][]; // per task, its candidate lanes in candidates() order
 }): { assignments: (Lane | "wait" | null)[]; pools: PoolRow[] } {
-  const { now, driver, readings, config } = input;
+  const { now, holder, readings, config } = input;
   const pools: PoolRow[] = [];
   const usable: { pool: Pool; pace: number | null }[] = [];
   for (const r of readings) {
@@ -144,7 +141,7 @@ export function route(input: {
     }
     const readingRows = r.pools.map((p) => {
       const reserve = Math.max(config.reserve?.[p.agent] ?? RESERVE, FLOOR);
-      return { pool: p, row: poolRow(p, now, driver, reserve) };
+      return { pool: p, row: poolRow(p, now, holder, reserve) };
     });
     // An unscoped pool (e.g. `claude@default` or an unknown-model window) bounds every other pool
     // sharing its key on the same account: if the unscoped pool is out, those pools cannot report `ok`.
@@ -232,7 +229,7 @@ export function route(input: {
     if (eligible.length === 0) return null;
     eligible = eligible.filter((l) => load(l) < cap);
     if (eligible.length === 0) return "wait";
-    const chosen = pick(eligible, driver, load);
+    const chosen = pick(eligible, holder, load);
     if (!chosen) return null;
     for (const id of chosen.pools) counts.set(id, (counts.get(id) ?? 0) + 1);
     return chosen.lane;

@@ -1033,7 +1033,7 @@ describe("non-finite usage", () => {
     ];
     const { assignments } = route({
       now,
-      driver: null,
+      holder: null,
       readings: [reading("claude", 10), reading("grok", Number.NaN)],
       config,
       exclude: new Set(),

@@ -19,7 +19,7 @@ const lane = (key: LaneKey, model: string, tier = 1, effort = "medium"): Lane =>
   model,
   effort,
 });
-/** Tier 1 on claude and codex, model "m": equal tiers so only pace and driver decide. */
+/** Tier 1 on claude and codex, model "m": equal tiers so only pace and the holder decide. */
 const FLAT: Lane[] = [lane("claude", "m"), lane("codex", "m")];
 
 const week = (remaining: number, hours: number): Window => ({
@@ -56,7 +56,7 @@ const config = (...agents: AgentId[]): Config => ({
 
 function run(o: {
   readings: UsageReading[];
-  driver?: AgentId | null;
+  holder?: string | null;
   config?: Config;
   exclude?: string[];
   running?: string[];
@@ -64,7 +64,7 @@ function run(o: {
 }) {
   const r = route({
     now: NOW,
-    driver: o.driver ?? null,
+    holder: o.holder ?? null,
     readings: o.readings,
     config: o.config ?? config(...o.readings.map((x) => x.agent)),
     exclude: new Set(o.exclude),
@@ -80,9 +80,9 @@ const thresholdOf = (r: PoolRow | undefined, remaining: number, scale: number) =
 
 describe("route: pools", () => {
   it("a weekly pool gives usable × 168 / hours_left", () => {
-    // usable = remaining − 0.05 driver reserve
+    // usable = remaining − 0.05 holder reserve
     const { pools } = run({
-      driver: "claude",
+      holder: "claude@default",
       readings: [reading("claude", pool("claude", [short(0.8), week(0.5, 84)]))],
     });
     const r = rowOf(pools, "claude@default");
@@ -90,29 +90,32 @@ describe("route: pools", () => {
     assert.ok(Math.abs((r?.pace ?? 0) - (0.45 * 168) / 84) < 1e-9);
   });
 
-  it("the reserve applies only to the driver's pools and is waived at hoursLeft ≤ 2", () => {
+  it("the reserve applies only to the holder's pools and is waived at hoursLeft ≤ 2", () => {
     const readings = [
       reading("claude", pool("claude", [week(0.5, 2.5)])),
       reading("codex", pool("codex", [week(0.5, 2.5)])),
     ];
-    const threshold = (driver: AgentId | null, rs = readings) =>
+    const threshold = (holder: string | null, rs = readings) =>
       Object.fromEntries(
-        run({ driver, readings: rs }).pools.map((p) => [p.id, thresholdOf(p, 0.5, 168 / 2.5)]),
+        run({ holder, readings: rs }).pools.map((p) => [p.id, thresholdOf(p, 0.5, 168 / 2.5)]),
       );
-    assert.deepEqual(threshold("claude"), { "claude@default": 0.05, "codex@default": 0.02 });
-    assert.deepEqual(threshold("codex"), { "claude@default": 0.02, "codex@default": 0.05 });
+    assert.deepEqual(threshold("claude@default"), { "claude@default": 0.05, "codex@default": 0.02 });
+    assert.deepEqual(threshold("codex@default"), { "claude@default": 0.02, "codex@default": 0.05 });
     assert.deepEqual(threshold(null), { "claude@default": 0.02, "codex@default": 0.02 });
-    const waived = run({ driver: "claude", readings: [reading("claude", pool("claude", [week(0.5, 2)]))] });
+    const waived = run({
+      holder: "claude@default",
+      readings: [reading("claude", pool("claude", [week(0.5, 2)]))],
+    });
     assert.equal(thresholdOf(rowOf(waived.pools, "claude@default"), 0.5, 168 / 2), 0.02);
   });
 
   it("reserve.claude: 0.2 outs a 15% Claude pool when Claude drives and not when Codex drives", () => {
     const readings = [reading("claude", pool("claude", [week(0.15, 100)]))];
     const cfg: Config = { ...config("claude"), reserve: { claude: 0.2 } };
-    const whenClaude = run({ driver: "claude", readings, config: cfg });
+    const whenClaude = run({ holder: "claude@default", readings, config: cfg });
     assert.deepEqual(whenClaude.ids, [null]);
     assert.match(String(rowOf(whenClaude.pools, "claude@default")?.status), /^out: /);
-    const whenCodex = run({ driver: "codex", readings, config: cfg });
+    const whenCodex = run({ holder: "codex@default", readings, config: cfg });
     assert.deepEqual(whenCodex.ids, ["claude@default:m"]);
     assert.equal(rowOf(whenCodex.pools, "claude@default")?.status, "ok");
   });
@@ -121,7 +124,7 @@ describe("route: pools", () => {
     const cfg: Config = { ...config("claude"), reserve: { claude: 0 } };
     const at = (remaining: number) =>
       run({
-        driver: "claude",
+        holder: "claude@default",
         readings: [reading("claude", pool("claude", [week(remaining, 100)]))],
         config: cfg,
       });
@@ -134,7 +137,7 @@ describe("route: pools", () => {
 
   it("the floor holds in the waiver window", () => {
     const at = (remaining: number) =>
-      run({ driver: "claude", readings: [reading("claude", pool("claude", [week(remaining, 1)]))] });
+      run({ holder: "claude@default", readings: [reading("claude", pool("claude", [week(remaining, 1)]))] });
     assert.match(String(rowOf(at(0.02).pools, "claude@default")?.status), /^out: /);
     assert.deepEqual(at(0.02).ids, [null]);
     assert.deepEqual(at(0.03).ids, ["claude@default:m"]);
@@ -168,9 +171,9 @@ describe("route: pools", () => {
     assert.ok(Math.abs((r?.pace ?? 0) - 0.98) < 1e-9);
   });
 
-  it("the driver's reserve holds on the period window only: a short window at 4% still routes", () => {
+  it("the holder's reserve holds on the period window only: a short window at 4% still routes", () => {
     const { ids, pools } = run({
-      driver: "claude",
+      holder: "claude@default",
       readings: [reading("claude", pool("claude", [short(0.04), week(0.5, 100)]))],
     });
     assert.equal(rowOf(pools, "claude@default")?.status, "ok");
@@ -188,9 +191,9 @@ describe("route: pools", () => {
       ...r,
     });
 
-    it("the driver's reserve does not apply to a credit pool", () => {
+    it("the holder's reserve does not apply to a credit pool", () => {
       const { pools } = run({
-        driver: "claude",
+        holder: "claude@default",
         readings: [reading("claude", { ...creditPool(week(0.5, 100)), account: "default" })],
       });
       assert.equal(thresholdOf(rowOf(pools, "claude-credits@main"), 0.5, 1.68), 0.02);
@@ -235,7 +238,7 @@ describe("route: pools", () => {
       assert.deepEqual(ids, ["codex@default:m"]);
     });
 
-    it("a credit lane named default is not the driver's own lane in the tie-break", () => {
+    it("a credit lane named default is not the holder's own lane in the tie-break", () => {
       const dated: Window = { kind: "period", remaining: 0.5, resetsAt: NOW + 100 * H, periodHours: 720 };
       const credit = reading("claude", {
         ...creditPool(dated),
@@ -245,7 +248,7 @@ describe("route: pools", () => {
       const codex = reading("codex", pool("codex", [{ ...dated }]));
       const creditDefault: Lane = { ...creditLane, id: "claude-credits@default:m", account: "default" };
       const { ids } = run({
-        driver: "claude",
+        holder: "claude@default",
         readings: [credit, codex],
         config: config("codex"),
         tasks: [[creditDefault, lane("codex", "m")]],
@@ -253,11 +256,11 @@ describe("route: pools", () => {
       assert.deepEqual(ids, ["claude-credits@default:m"]);
     });
 
-    it("an undated credit lane in the tie band loses to the driver's subscription, and wins alone", () => {
+    it("an undated credit lane in the tie band loses to the holder's subscription, and wins alone", () => {
       const undated: Window = { kind: "period", remaining: 1, resetsAt: null, periodHours: 720 };
       const subscription = reading("claude", pool("claude", [week(0.47, 72)]));
       const { ids, pools } = run({
-        driver: "claude",
+        holder: "claude@default",
         readings: [subscription, asCredit(undated)],
         config: config("claude"),
         tasks: [[lane("claude", "m"), creditLane]],
@@ -378,13 +381,13 @@ describe("route: candidates", () => {
     assert.deepEqual(at(0.6), ["claude@default:hi"]);
   });
 
-  it("the driver's lane sorts after another provider's in the band", () => {
+  it("the holder's lane sorts after another provider's in the band", () => {
     const readings = [
       reading("claude", pool("claude", [week(0.53, 1)])),
       reading("codex", pool("codex", [week(0.52, 1)])),
     ];
-    assert.deepEqual(run({ readings, driver: "claude" }).ids, ["codex@default:m"]);
-    assert.deepEqual(run({ readings, driver: null }).ids, ["claude@default:m"]);
+    assert.deepEqual(run({ readings, holder: "claude@default" }).ids, ["codex@default:m"]);
+    assert.deepEqual(run({ readings, holder: null }).ids, ["claude@default:m"]);
   });
 });
 
@@ -555,25 +558,25 @@ describe("route: pool cap", () => {
 });
 
 describe("route: thresholds through window()", () => {
-  const single = (w: Window, driver: AgentId | null = null) => {
-    const r = run({ driver, readings: [reading("claude", pool("claude", [w]))] });
+  const single = (w: Window, holder: string | null = null) => {
+    const r = run({ holder, readings: [reading("claude", pool("claude", [w]))] });
     return { id: r.ids[0], status: rowOf(r.pools, "claude@default")?.status };
   };
 
   it("98% used is at the floor: out on a short window, a weekly, and a weekly in the waiver window", () => {
-    for (const [w, driver] of [
+    for (const [w, holder] of [
       [window(98, NOW + 3 * H, "short", 5), null],
       [window(98, NOW + 100 * H, "period", 168), null],
-      [window(98, NOW + H, "period", 168), "claude"],
+      [window(98, NOW + H, "period", 168), "claude@default"],
     ] as const) {
-      const r = single(w, driver);
+      const r = single(w, holder);
       assert.equal(r.id, null);
       assert.match(String(r.status), /^out: /);
     }
   });
 
-  it("95% used is at the driver reserve: out", () => {
-    const r = single(window(95, NOW + 100 * H, "period", 168), "claude");
+  it("95% used is at the holder reserve: out", () => {
+    const r = single(window(95, NOW + 100 * H, "period", 168), "claude@default");
     assert.equal(r.id, null);
     assert.match(String(r.status), /^out: /);
   });
@@ -637,19 +640,27 @@ describe("route: accounts", () => {
     ]);
   });
 
-  it("applies the driver reserve to the default account only", () => {
-    const { pools } = run({ driver: "claude", readings: both(0.5, 0.5), config: cfg, tasks: [[]] });
-    assert.equal(thresholdOf(rowOf(pools, "claude@default"), 0.5, 1.68), 0.05);
-    assert.equal(thresholdOf(rowOf(pools, "claude@work"), 0.5, 1.68), 0.02);
+  it("applies the reserve to the holder instance only", () => {
+    const threshold = (holder: string) => {
+      const { pools } = run({ holder, readings: both(0.5, 0.5), config: cfg, tasks: [[]] });
+      return [rowOf(pools, "claude@default"), rowOf(pools, "claude@work")].map((r) =>
+        thresholdOf(r, 0.5, 1.68),
+      );
+    };
+    assert.deepEqual(threshold("claude@default"), [0.05, 0.02]);
+    assert.deepEqual(threshold("claude@work"), [0.02, 0.05]);
   });
 
-  it("prefers an account of the driver's agent over its default in a tie", () => {
+  it("prefers a non-holder lane in a tie", () => {
     const tasks = [[lane("claude", "m"), workLane]];
     const readings = [reading("claude", pool("claude", [week(0.5, 100)])), work(0.5)];
-    assert.deepEqual(run({ driver: "codex", readings, config: cfg, tasks }).ids, ["claude@default:m"]);
+    assert.deepEqual(run({ holder: "codex@default", readings, config: cfg, tasks }).ids, [
+      "claude@default:m",
+    ]);
     // Equal pools would differ by the reserve; drop it to isolate the tie-break.
     const flat: Config = { ...cfg, reserve: { claude: 0 } };
-    assert.deepEqual(run({ driver: "claude", readings, config: flat, tasks }).ids, ["claude@work:m"]);
+    assert.deepEqual(run({ holder: "claude@default", readings, config: flat, tasks }).ids, ["claude@work:m"]);
+    assert.deepEqual(run({ holder: "claude@work", readings, config: flat, tasks }).ids, ["claude@default:m"]);
   });
 
   it("a skipped account with no pools is row claude@work", () => {
