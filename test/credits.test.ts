@@ -1090,6 +1090,18 @@ describe("credit spend path", () => {
     assert.equal(pool?.owner, undefined);
   });
 
+  it("does not warn when a login reports no email, since it may be the owner", async () => {
+    const { adapters } = await setup({
+      agents: withWork(true, true),
+      credits: { "claude-credits@work": { ...POOL, keyCommand, email: "w@x.com" } },
+      emails: { default: "d@x.com" },
+      claudeLeft: 0,
+    });
+    await delegate({ tasks: tasks(1) }, noAbort(), adapters);
+    const text = await usageText(adapters, null);
+    assert.ok(!text.includes("is not signed in"), text);
+  });
+
   const gone = (agents: Config["agents"]): Config["agents"] => ({
     ...agents,
     "claude@default": { consent: true, path: "/nonexistent/claude" },

@@ -1420,6 +1420,97 @@ describe("init", () => {
         ]);
       });
     });
+
+    /** The default login is me@x.com on Max 5x; every labeled login is k1c@x.com on `k1c`. */
+    const logins = (k1c: string) => ({
+      ...adapters,
+      claude: {
+        ...adapters.claude,
+        find: async (_bin: string, env?: Record<string, string>) =>
+          env
+            ? { version: "2.1.330", email: "k1c@x.com", plan: k1c }
+            : { version: "2.1.330", email: "me@x.com", plan: "max_5x" },
+      },
+    });
+
+    it("a new subscription-owned pool records its owner's email", async () => {
+      await runInit(true);
+      await withK1c(async () => {
+        const { out } = await runCredits(
+          ["claude@k1c", MEMBER_KEY, "yes", "done"],
+          noFetch,
+          logins("max_20x"),
+        );
+        assert.match(out, /Added claude-credits@k1c\. It runs under claude@k1c \(/);
+        assert.deepEqual(json(configJson).credits["claude-credits@k1c"], {
+          org: ORG_MEMBER,
+          keyCommand: keyOf("k1c"),
+          overageOff: true,
+          grantUsd: 200,
+          email: "k1c@x.com",
+        });
+      });
+    });
+
+    it("init backfills a labeled pool's owner, warns on an ownerless @default pool, and sets each grant from its owner's plan", async () => {
+      await runInit(true);
+      await withK1c(async () => {
+        const unowned = { org: ORG_OWNER, keyCommand: MAIN_KEY, overageOff: true, grantUsd: 100 };
+        setConfig((config) => {
+          config.credits = {
+            "claude-credits@k1c": {
+              org: ORG_MEMBER,
+              keyCommand: keyOf("k1c"),
+              overageOff: true,
+              grantUsd: 200,
+            },
+            "claude-credits@default": unowned,
+            "claude-credits@old": {
+              org: "44444444-4444-4444-8444-444444444444",
+              keyCommand: keyOf("old"),
+              overageOff: true,
+              grantUsd: 200,
+              email: "me@x.com",
+            },
+          };
+        });
+        const first = (await runInit(true, [], cliPath, logins("max_20x"))).out;
+        assert.match(first, /✓ claude-credits@k1c owner k1c@x\.com/);
+        assert.doesNotMatch(first, /claude-credits@k1c grant/);
+        assert.match(
+          first,
+          /! claude-credits@default was added under whichever login was default; its owner is unknown\. Rename it to the owner's profile name in "credits" in .*, or remove it: schmear credits remove claude-credits@default/,
+        );
+        assert.match(first, /✓ claude-credits@old grant \$200 → \$100/);
+        const credits = json(configJson).credits;
+        assert.deepEqual(credits["claude-credits@k1c"], {
+          org: ORG_MEMBER,
+          keyCommand: keyOf("k1c"),
+          overageOff: true,
+          grantUsd: 200,
+          email: "k1c@x.com",
+        });
+        assert.deepEqual(credits["claude-credits@default"], unowned);
+        assert.equal(credits["claude-credits@old"].grantUsd, 100);
+
+        const pro = (await runInit(true, [], cliPath, logins("pro"))).out;
+        assert.match(pro, /✓ claude-credits@k1c grant \$200 → none \(pro\)/);
+        assert.doesNotMatch(pro, /✓ claude-credits@k1c owner|claude-credits@old grant/);
+        assert.deepEqual(json(configJson).credits["claude-credits@k1c"], {
+          org: ORG_MEMBER,
+          keyCommand: keyOf("k1c"),
+          overageOff: true,
+          email: "k1c@x.com",
+        });
+
+        const before = readFileSync(configJson, "utf8");
+        assert.doesNotMatch(
+          (await runInit(true, [], cliPath, logins("pro"))).out,
+          /✓ claude-credits@\S+ (owner|grant)/,
+        );
+        assert.equal(readFileSync(configJson, "utf8"), before);
+      });
+    });
   });
 
   it("credits: the account's own pool silences its credits hint while keeping the plan credit amount", async () => {
@@ -2622,6 +2713,7 @@ describe("init", () => {
               keyCommand: keyRead("schmear-anthropic-work"),
               overageOff: true,
               grantUsd: 200,
+              email: "work@x.com",
             },
           });
           assert.ok(stored().includes("claude@work"));

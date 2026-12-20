@@ -241,6 +241,16 @@ export async function init(
 
   const foundOf = (id: AgentId) => detected.find((d) => d.id === id)?.found;
   const defaultId = (agent: AgentId) => instanceId(agent, DEFAULT_ACCOUNT);
+  // Each detected login's plan and email by instance id.
+  const plans = new Map<string, string>();
+  const emails = new Map<string, string>();
+  const noteFound = (id: string, found?: Found) => {
+    if (!found || "error" in found) return;
+    if (found.plan) plans.set(id, found.plan);
+    if (found.email) emails.set(id, found.email);
+  };
+  for (const { id, found } of detected) noteFound(defaultId(id), found);
+  for (const [id, found] of accountFound) noteFound(id, found);
   const offeredAccounts = (Object.keys(adapters) as AgentId[]).flatMap((agent) =>
     workers.includes(agent) ? accounts.filter((a) => a.agent === agent) : [],
   );
@@ -318,7 +328,8 @@ export async function init(
       ]),
     ),
   };
-  let config: Config = { ...prior, agents };
+  const credits = reconcileCredits(io, prior.credits, agents, plans, emails);
+  let config: Config = { ...prior, agents, ...(credits === undefined ? {} : { credits }) };
   await writeIfChanged(configPath(), `${JSON.stringify(config, null, 2)}\n`);
 
   if (!opts.yes && workers.length > 0) {
@@ -409,9 +420,14 @@ export async function init(
         config = next;
         known.push({ id, agent, found });
         accountFound.set(id, found);
+        noteFound(id, found);
         io.log("ok", `Added ${subscriptionLabel(id, found)}`);
         if (agent === "agy" || (agent === "claude" && planCredits(found.plan) !== undefined)) {
-          await addPool(io, { agent, account: nickname, plan: found.plan }, { fetchFn, sys });
+          await addPool(
+            io,
+            { agent, account: nickname, plan: found.plan, email: found.email },
+            { fetchFn, sys, emails },
+          );
           config = await readConfig();
         }
       };
@@ -443,16 +459,6 @@ export async function init(
     if (failure !== undefined) io.log("warn", failure);
   }
 
-  const plans = new Map<string, string>();
-  const emails = new Map<string, string>();
-  for (const { id, found } of detected) {
-    if (found && !("error" in found) && found.plan) plans.set(defaultId(id), found.plan);
-    if (found && !("error" in found) && found.email) emails.set(defaultId(id), found.email);
-  }
-  for (const [id, found] of accountFound) {
-    if (!("error" in found) && found.plan) plans.set(id, found.plan);
-    if (!("error" in found) && found.email) emails.set(id, found.email);
-  }
   const quotas = await io.task(
     "Reading quotas",
     (update) => quotaRows(adapters, plans, emails, update),
@@ -961,6 +967,55 @@ const consentedAccounts = (config: Config, plans: ReadonlyMap<string, string>, a
     })
     .sort((a, b) => (a.account === DEFAULT_ACCOUNT ? -1 : b.account === DEFAULT_ACCOUNT ? 1 : 0));
 
+/**
+ * §13: keeps each Claude pool's owner `email` and `grantUsd` in step with the detected logins. A pool without `email`
+ * takes its labeled owner's; one under `@default` has no knowable owner and is only warned about. The grant follows
+ * the plan of the login whose email the pool names.
+ */
+function reconcileCredits(
+  io: InitIO,
+  credits: Config["credits"],
+  agents: Config["agents"],
+  plans: ReadonlyMap<string, string>,
+  emails: ReadonlyMap<string, string>,
+): Config["credits"] {
+  if (credits === undefined) return undefined;
+  const routable = Object.keys(agents).filter(
+    (id) => agents[id].consent && parseInstance(id)?.agent === "claude",
+  );
+  const next = { ...credits };
+  for (const [id, pool] of Object.entries(credits)) {
+    const parsed = parseCreditPool(id);
+    if (parsed?.agent !== "claude" || !isRecord(pool)) continue;
+    let email = pool.email;
+    if (email === undefined) {
+      if (parsed.name === DEFAULT_ACCOUNT) {
+        io.log(
+          "warn",
+          `${id} was added under whichever login was default; its owner is unknown. Rename it to the owner's profile name in "credits" in ${paint(io.color, "dim", tilde(configPath()))}, or remove it: schmear credits remove ${id}`,
+        );
+        continue;
+      }
+      const owner = instanceId("claude", parsed.name);
+      email = routable.includes(owner) ? emails.get(owner) : undefined;
+      if (email === undefined) continue;
+      io.log("ok", `${id} owner ${email}`);
+    }
+    const login = creditLogin(id, routable, emails, email);
+    const plan = login !== undefined && emails.get(login) === email ? plans.get(login) : undefined;
+    const { grantUsd: old, ...rest } = pool;
+    const grantUsd = plan === undefined ? old : planCredits(plan);
+    if (grantUsd === old && email === pool.email) continue;
+    if (grantUsd !== old) {
+      const was = old === undefined ? "none" : `$${old}`;
+      const now = grantUsd === undefined ? `none (${planName(plan as string)})` : `$${grantUsd}`;
+      io.log("ok", `${id} grant ${was} → ${now}`);
+    }
+    next[id] = { ...rest, email, ...(grantUsd === undefined ? {} : { grantUsd }) };
+  }
+  return next;
+}
+
 /** Each API org of a Console session with its balance. Throws the session's problem (never the cookie). */
 async function orgBalances(
   cookie: string,
@@ -1290,8 +1345,11 @@ export async function setupCredits(
   io.end(await runCreditsWizard(io, adapters, fetchFn, account, sys));
 }
 
-/** Each consented Claude account with the plan its own login reports. */
-function claudePlans(config: Config, adapter: AgentAdapter): Promise<{ account: string; plan?: string }[]> {
+/** Each consented Claude account with the plan and email its own login reports. */
+function claudePlans(
+  config: Config,
+  adapter: AgentAdapter,
+): Promise<{ account: string; plan?: string; email?: string }[]> {
   return Promise.all(
     Object.entries(config.agents).flatMap(([id, entry]) => {
       const instance = parseInstance(id);
@@ -1301,6 +1359,7 @@ function claudePlans(config: Config, adapter: AgentAdapter): Promise<{ account: 
         adapter.find(entry.path, env).then((found) => ({
           account: instance.account,
           ...("error" in found || !found.plan ? {} : { plan: found.plan }),
+          ...("error" in found || !found.email ? {} : { email: found.email }),
         })),
       ];
     }),
@@ -1434,14 +1493,14 @@ const GOOGLE_PLANS = [
 ];
 
 type PoolOwner =
-  | { agent: "claude" | "agy"; account: string; plan?: string; apiOnly?: undefined }
+  | { agent: "claude" | "agy"; account: string; plan?: string; email?: string; apiOnly?: undefined }
   | { agent: "claude"; account: string; apiOnly: true };
 
 /** Asks for `owner`'s API key and writes its credit pool (§13); needs no session. */
 async function addPool(
   io: InitIO,
   owner: PoolOwner,
-  ctx: { fetchFn: typeof fetch; sys: Sys },
+  ctx: { fetchFn: typeof fetch; sys: Sys; emails: ReadonlyMap<string, string> },
 ): Promise<void> {
   const prior = await readConfig();
   // Entries whose id is no credit pool (the 0.4 shape) are dropped on this write.
@@ -1481,6 +1540,7 @@ async function addPool(
       keyCommand: key.keyCommand,
       overageOff: true,
       ...(grantUsd === undefined ? {} : { grantUsd }),
+      ...(owner.apiOnly || owner.email === undefined ? {} : { email: owner.email }),
     };
   } else {
     const plan = await io.select(
@@ -1528,7 +1588,7 @@ async function addPool(
   const login = creditLogin(
     id,
     consentedAccounts(prior, new Map(), owner.agent).map(({ account }) => instanceId(owner.agent, account)),
-    new Map(),
+    ctx.emails,
     pool.email,
   );
   io.log(
@@ -1609,7 +1669,11 @@ async function runCreditsWizard(
   if (!Object.values(prior.agents).some((e) => e.consent)) {
     throw new Error("No subscriptions set up yet; run schmear init first.");
   }
-  const ctx = { fetchFn, sys };
+  const claudes = await claudePlans(prior, adapters.claude);
+  const emails = new Map(
+    claudes.flatMap(({ account, email }) => (email ? [[instanceId("claude", account), email] as const] : [])),
+  );
+  const ctx = { fetchFn, sys, emails };
   const agys = consentedAccounts(prior, new Map(), "agy");
   const pooled = async (key: CreditKey, account: string) =>
     keyId(key, account) in ((await readConfig()).credits ?? {});
@@ -1627,7 +1691,6 @@ async function runCreditsWizard(
     await addPool(io, target, ctx);
     return "Ready.";
   }
-  const claudes = await claudePlans(prior, adapters.claude);
   if (target !== undefined) {
     if (claudes.length === 0) {
       throw new Error("Claude Code is not set up in schmear; run schmear init and tick a Claude account.");
@@ -1648,13 +1711,13 @@ async function runCreditsWizard(
     const credits = (await readConfig()).credits ?? {};
     const free = (key: CreditKey, account: string) => !(keyId(key, account) in credits);
     const eligible = [
-      ...claudes.flatMap(({ account, plan }) =>
+      ...claudes.flatMap(({ account, plan, email }) =>
         planCredits(plan) !== undefined && free("claude-credits", account)
           ? [
               {
                 value: `claude@${account}`,
                 label: `claude@${account} · ${planName(plan as string)} · $${planCredits(plan)} / month`,
-                owner: { agent: "claude" as const, account, plan },
+                owner: { agent: "claude" as const, account, plan, email },
               },
             ]
           : [],

@@ -414,9 +414,13 @@ export async function loadRouting(adapters: Partial<Record<AgentId, AgentAdapter
       const login = ownerOf(id);
       const email = creditPools.get(id)?.email;
       const agent = parseCreditPool(id)?.agent;
-      const allRead = routable.every((i) => parseInstance(i)?.agent !== agent || readings.has(i));
       const owned = email !== undefined && login !== undefined && emails.get(login) === email;
-      const lost = email !== undefined && login !== undefined && allRead && !owned;
+      // Only when every login of the agent reports an email (errored ones too) and none is the owner's.
+      const known = routable
+        .filter((i) => parseInstance(i)?.agent === agent)
+        .map((i) => readings.get(i)?.email);
+      const lost =
+        email !== undefined && login !== undefined && known.every(Boolean) && !known.includes(email);
       credits.set(id, {
         ...r,
         ...(login === undefined ? {} : { login }),
