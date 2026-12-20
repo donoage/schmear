@@ -5,9 +5,16 @@ import { join } from "node:path";
 import { describe, it, mock } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { agyAdapter, agyCreditExhausted, agyCreditSpec, agyCreditUnspent } from "../src/agents/agy.ts";
+import {
+  agyAdapter,
+  agyCreditExhausted,
+  agyCreditSpec,
+  agyCreditUnspent,
+  findAgy,
+} from "../src/agents/agy.ts";
 import { claudeAdapter, isClaudeQuotaRateLimit } from "../src/agents/claude.ts";
 import { codexAdapter, codexConfigPath, codexMode } from "../src/agents/codex.ts";
+import { cursorAdapter } from "../src/agents/cursor.ts";
 import { grokAdapter, grokDeps, grokHome, parseGrokProto } from "../src/agents/grok.ts";
 import { adapters } from "../src/agents/index.ts";
 import { opencodeAdapter } from "../src/agents/opencode.ts";
@@ -232,10 +239,34 @@ describe("claudeAdapter.find", () => {
       await withFakePath(dir, async () => {
         assert.deepEqual(await claudeAdapter.find(binPath), {
           version: "2.1.330 (Claude Code)",
-          plan: "max_5x",
+          plan: "Max 5x",
           email: "work@x.com",
         });
       });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("maps subscriptionType and planTier to display names", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "schmear-claude-find-"));
+    try {
+      const cases: [Record<string, unknown>, string | undefined][] = [
+        [{ planTier: "max_20x", subscriptionType: "max" }, "Max 20x"],
+        [{ subscriptionType: "max" }, "Max"],
+        [{ subscriptionType: "pro" }, "Pro"],
+        [{ subscriptionType: "team" }, "Team"],
+        [{ subscriptionType: "enterprise" }, "Enterprise"],
+        [{ subscriptionType: "edu" }, "edu"],
+        [{}, undefined],
+      ];
+      for (const [extra, plan] of cases) {
+        const binPath = writeFakeClaude(dir, { loggedIn: true, authMethod: "claude.ai", ...extra });
+        await withFakePath(dir, async () => {
+          const found = await claudeAdapter.find(binPath);
+          assert.equal("error" in found ? found.error : found.plan, plan);
+        });
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -322,19 +353,17 @@ function writeFakeCodex(
   opts: {
     version?: string;
     fail?: boolean;
-    planType?: unknown;
-    omitPlanType?: boolean;
-    rateLimitsResult?: Record<string, unknown>;
+    account?: unknown;
     rpcError?: string;
     rpcFail?: boolean;
   } = {},
 ): string {
   const binPath = join(dir, "codex");
-  const rateLimitsResult =
-    opts.rateLimitsResult ??
-    ({
-      rateLimits: opts.omitPlanType ? {} : { planType: "planType" in opts ? opts.planType : "plus" },
-    } as Record<string, unknown>);
+  const accountResult = {
+    account:
+      "account" in opts ? opts.account : { type: "chatgpt", email: "me@example.com", planType: "plus" },
+    requiresOpenaiAuth: true,
+  };
   const script = `#!${process.execPath}
 const readline = require("node:readline");
 const args = process.argv.slice(2);
@@ -363,12 +392,14 @@ if (args.join(" ") === "-s read-only -a never app-server") {
     const msg = JSON.parse(line);
     if (msg.method === "initialize") {
       process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { userAgent: "fake" } }) + "\\n");
-    } else if (msg.method === "account/rateLimits/read") {
+    } else if (msg.method === "account/read") {
       if (${JSON.stringify(opts.rpcError ?? null)}) {
         process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, error: { code: -32000, message: ${JSON.stringify(opts.rpcError ?? "")} } }) + "\\n");
       } else {
-        process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: ${JSON.stringify(rateLimitsResult)} }) + "\\n");
+        process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: ${JSON.stringify(accountResult)} }) + "\\n");
       }
+    } else if (msg.method === "account/rateLimits/read") {
+      process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { rateLimits: {} } }) + "\\n");
     }
   });
   return;
@@ -421,7 +452,14 @@ function isAlive(pid: number): boolean {
 
 function writeFakeGrok(
   dir: string,
-  opts: { version?: string; initFail?: boolean; initError?: boolean } = {},
+  opts: {
+    version?: string;
+    initFail?: boolean;
+    initError?: boolean;
+    tier?: string;
+    billingError?: boolean;
+    billingSilent?: boolean;
+  } = {},
 ): string {
   const binPath = join(dir, "grok");
   const script = `#!${process.execPath}
@@ -452,6 +490,13 @@ if (args[0] === "--no-auto-update" && args[1] === "agent" && args[2] === "stdio"
       } else {
         process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1, agentCapabilities: {} } }) + "\\n");
       }
+    } else if (msg.method === "_x.ai/billing") {
+      if (${JSON.stringify(Boolean(opts.billingSilent))}) return;
+      if (${JSON.stringify(Boolean(opts.billingError))}) {
+        process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, error: { code: -32603, message: "billing down" } }) + "\\n");
+      } else {
+        process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: ${JSON.stringify(opts.tier === undefined ? {} : { subscription_tier: opts.tier })} }) + "\\n");
+      }
     }
   });
   return;
@@ -463,7 +508,7 @@ process.exit(1);
   return binPath;
 }
 
-function writeFakeAgy(dir: string, opts: { version?: string; fail?: boolean } = {}): string {
+function writeFakeAgy(dir: string, opts: { version?: string; fail?: boolean; email?: string } = {}): string {
   const binPath = join(dir, "agy");
   const script = `#!${process.execPath}
 const args = process.argv.slice(2);
@@ -480,6 +525,10 @@ if (args[0] === "--version") {
     process.exit(1);
   }
   process.stdout.write(${JSON.stringify(`${opts.version ?? "1.5.14"}\n`)});
+  process.exit(0);
+}
+if (args.join(" ") === "login --status" && ${JSON.stringify(opts.email ?? "")}) {
+  process.stdout.write(${JSON.stringify(`Signed in as ${opts.email} (Google OAuth).\n`)});
   process.exit(0);
 }
 process.exit(1);
@@ -628,20 +677,34 @@ describe("codexAdapter", () => {
     assert.equal(codexAdapter.classifyFailure({ message: "other error" }), "failed");
   });
 
-  it("finds codex only with a subscription planType and names the reason when failing", async () => {
+  it("finds codex only with a ChatGPT account, naming its plan, and names the reason when failing", async () => {
     const dir = mkdtempSync(join(tmpdir(), "schmear-codex-find-"));
     try {
       await withEnv(
         { PATH: dir, CODEX_HOME: dir, OPENAI_API_KEY: "strip-me", CODEX_API_KEY: "strip-me" },
         async () => {
-          const binPath = writeFakeCodex(dir, { planType: "plus" });
-          assert.deepEqual(await codexAdapter.find(binPath), { version: "codex-cli 0.147.0", plan: "plus" });
+          const binPath = writeFakeCodex(dir);
+          assert.deepEqual(await codexAdapter.find(binPath), {
+            version: "codex-cli 0.147.0",
+            email: "me@example.com",
+            plan: "Plus",
+          });
 
-          writeFakeCodex(dir, { planType: "free" });
-          assert.deepEqual(await codexAdapter.find(binPath), { version: "codex-cli 0.147.0", plan: "free" });
+          for (const [planType, plan] of [
+            ["free", "Free"],
+            ["enterprise_cbp_usage_based", "Enterprise"],
+            ["galaxy", "galaxy"],
+          ]) {
+            writeFakeCodex(dir, { account: { type: "chatgpt", email: "me@example.com", planType } });
+            assert.deepEqual(await codexAdapter.find(binPath), {
+              version: "codex-cli 0.147.0",
+              email: "me@example.com",
+              plan,
+            });
+          }
 
-          writeFakeCodex(dir, { planType: "Pro" });
-          assert.deepEqual(await codexAdapter.find(binPath), { version: "codex-cli 0.147.0", plan: "Pro" });
+          writeFakeCodex(dir, { account: { type: "chatgpt", email: null, planType: "unknown" } });
+          assert.deepEqual(await codexAdapter.find(binPath), { version: "codex-cli 0.147.0" });
 
           const error = async () => {
             const found = await codexAdapter.find(binPath);
@@ -652,40 +715,20 @@ describe("codexAdapter", () => {
           assert.match(await error(), /--version/);
 
           writeFakeCodex(dir, { rpcFail: true });
-          assert.match(await error(), /codex app-server exited before answering/);
+          assert.match(await error(), /codex app-server exited before answering account\/read/);
 
           writeFakeCodex(dir, { rpcError: "not logged in" });
           assert.match(await error(), /not logged in/);
 
-          writeFakeCodex(dir, { rateLimitsResult: {} });
-          assert.equal(await error(), "Codex rate-limit reply has no rateLimits");
+          writeFakeCodex(dir, { account: null });
+          assert.equal(await error(), "Codex has no signed-in account (run `codex login`)");
+
+          for (const type of ["apiKey", "amazonBedrock"]) {
+            writeFakeCodex(dir, { account: { type } });
+            assert.equal(await error(), `Codex account type "${type}" does not bill a ChatGPT subscription`);
+          }
         },
       );
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it("fails find() naming the plan when planType does not bill a subscription", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "schmear-codex-plan-"));
-    try {
-      await withEnv({ PATH: dir }, async () => {
-        const binPath = join(dir, "codex");
-        for (const [opts, pattern] of [
-          [{ planType: "api" }, /"api"/],
-          [{ planType: "unknown" }, /"unknown"/],
-          [{ planType: "enterprise_cbp_usage_based" }, /"enterprise_cbp_usage_based"/],
-          [{ planType: null }, /plan null/],
-          [{ omitPlanType: true }, /plan missing/],
-          [{ planType: "" }, /plan ""/],
-        ] as const) {
-          writeFakeCodex(dir, opts);
-          const found = await codexAdapter.find(binPath);
-          assert.ok("error" in found);
-          assert.match(found.error, pattern);
-          assert.match(found.error, /does not bill a ChatGPT subscription/);
-        }
-      });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -768,6 +811,15 @@ describe("grokAdapter", () => {
     try {
       await withEnv({ PATH: dir, GROK_HOME: dir, XAI_API_KEY: "strip-me" }, async () => {
         const binPath = writeFakeGrok(dir);
+        assert.deepEqual(await grokAdapter.find(binPath), { version: "grok 1.0.77 (50ca579fa996) [stable]" });
+        writeFakeGrok(dir, { tier: "SuperGrok" });
+        assert.deepEqual(await grokAdapter.find(binPath), {
+          version: "grok 1.0.77 (50ca579fa996) [stable]",
+          plan: "SuperGrok",
+        });
+        writeFakeGrok(dir, { billingError: true });
+        assert.deepEqual(await grokAdapter.find(binPath), { version: "grok 1.0.77 (50ca579fa996) [stable]" });
+        writeFakeGrok(dir, { billingSilent: true });
         assert.deepEqual(await grokAdapter.find(binPath), { version: "grok 1.0.77 (50ca579fa996) [stable]" });
         writeFakeGrok(dir, { initError: true });
         const authError = await grokAdapter.find(binPath);
@@ -968,9 +1020,16 @@ describe("agyAdapter", () => {
     try {
       await withEnv({ PATH: dir, GEMINI_API_KEY: "strip-me" }, async () => {
         const binPath = writeFakeAgy(dir);
+        // The fake's acp and login --status exit 1: no plan, no email, and find still succeeds.
         assert.deepEqual(await agyAdapter.find(binPath, { HOME: dir }), { version: "1.5.14" });
+        writeFakeAgy(dir, { email: "me@example.com" });
+        assert.deepEqual(await findAgy(binPath, { HOME: dir }, async () => "Google AI Pro"), {
+          version: "1.5.14",
+          plan: "Google AI Pro",
+          email: "me@example.com",
+        });
         writeFakeAgy(dir, { fail: true });
-        const failed = await agyAdapter.find(binPath);
+        const failed = await findAgy(binPath, undefined, async () => "Google AI Pro");
         assert.ok("error" in failed);
         assert.match(failed.error, /--version/);
       });
@@ -1102,5 +1161,43 @@ describe("adapter account overlay", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("cursorAdapter.find", () => {
+  const withAbout = async (json: string, fn: (bin: string) => Promise<void>): Promise<void> => {
+    const dir = mkdtempSync(join(tmpdir(), "schmear-cursor-find-"));
+    try {
+      const bin = join(dir, "cursor-agent");
+      writeFileSync(
+        bin,
+        `#!/bin/sh\n[ "$1" = about ] && [ "$2" = --format ] && [ "$3" = json ] || exit 2\nprintf '%s' '${json}'\n`,
+        { mode: 0o755 },
+      );
+      await fn(bin);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  it("reads version, plan and email from about --format json", async () => {
+    await withAbout(
+      '{"cliVersion":"2026.05.01-abc","subscriptionTier":"Free","userEmail":"me@x.com","model":"auto"}',
+      async (bin) => {
+        assert.deepEqual(await cursorAdapter.find(bin), {
+          version: "2026.05.01-abc",
+          plan: "Free",
+          email: "me@x.com",
+        });
+      },
+    );
+  });
+
+  it("fails when signed out (null fields)", async () => {
+    await withAbout('{"cliVersion":"1","subscriptionTier":null,"userEmail":null}', async (bin) => {
+      assert.deepEqual(await cursorAdapter.find(bin), {
+        error: "cursor-agent is not signed in (run `cursor-agent login`)",
+      });
+    });
   });
 });

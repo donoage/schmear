@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { type ClientContext, RequestError } from "@agentclientprotocol/sdk";
 import { withAcp, workerEnv } from "../acp.ts";
 import type { AgentAdapter, AgentReading, Lane, LaunchSpec, WorkerFailure } from "../types.ts";
@@ -85,6 +86,12 @@ export function parseGrokCredits(json: unknown, now: number): GrokCredits {
   const usedPercent =
     num(config.creditUsagePercent) ?? (cap !== null && cap > 0 && used !== null ? (used / cap) * 100 : null);
   return { usedPercent, resetsAt, periodHours: (resetsAt - start) / 3_600_000 };
+}
+
+/** The billing reply's `subscription_tier`; absent means no subscription. */
+function grokPlan(billing: unknown): string | undefined {
+  const tier = isRecord(billing) ? billing.subscription_tier : undefined;
+  return typeof tier === "string" && tier !== "" ? tier : undefined;
 }
 
 /** A non-zero on-demand cap or prepaid balance (`Cent.val`, USD cents, https://github.com/steipete/CodexBar/blob/94cc400e1b190f444e2a4d1910c2d63cfbb47e9f/docs/grok.md) can bill past the plan, so the router skips Grok. */
@@ -418,11 +425,13 @@ export async function readGrokUsage(
       source = "grok.com";
     }
     const email = await deps.readEmail(env);
+    const plan = grokPlan(billing);
     return {
       agent: "grok",
       fetchedAt,
       source,
       ...(email === undefined ? {} : { email }),
+      ...(plan === undefined ? {} : { plan }),
       pools: [
         {
           id: "grok",
@@ -439,6 +448,8 @@ export async function readGrokUsage(
   }
 }
 
+const PLAN_MARGIN_MS = 1_000;
+
 export const grokAdapter: AgentAdapter = {
   id: "grok",
   home: { env: "GROK_HOME", login: ["login"] },
@@ -450,14 +461,37 @@ export const grokAdapter: AgentAdapter = {
   async find(
     bin: string,
     env?: Record<string, string>,
-  ): Promise<{ version: string; email?: string } | { error: string }> {
+  ): Promise<{ version: string; plan?: string; email?: string } | { error: string }> {
+    const started = Date.now();
     try {
-      const [version, , email] = await Promise.all([
+      const [version, plan, email] = await Promise.all([
         versionLine(bin, workerEnv(env)),
-        withGrokAcp(bin, DETECT_TIMEOUT_MS, async () => {}, env),
+        withGrokAcp(
+          bin,
+          DETECT_TIMEOUT_MS,
+          async (ctx) => {
+            // A slow billing reply only drops the plan: it must settle before the detect kill fails `find`.
+            const cutoff = new AbortController();
+            try {
+              return await Promise.race([
+                ctx.request("_x.ai/billing", {}).then(grokPlan, () => undefined),
+                sleep(Math.max(0, started + DETECT_TIMEOUT_MS - PLAN_MARGIN_MS - Date.now()), undefined, {
+                  signal: cutoff.signal,
+                }).catch(() => undefined),
+              ]);
+            } finally {
+              cutoff.abort();
+            }
+          },
+          env,
+        ),
         readGrokEmail(env),
       ]);
-      return { version, ...(email === undefined ? {} : { email }) };
+      return {
+        version,
+        ...(plan === undefined ? {} : { plan }),
+        ...(email === undefined ? {} : { email }),
+      };
     } catch (err) {
       return { error: errorMessage(err) };
     }
