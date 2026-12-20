@@ -116,6 +116,7 @@ const fixture: Snapshot = {
     {
       id: "claude-credits@side",
       skipped: "Claude Console session expired; run schmear credits login claude",
+      login: "claude@default",
       fetchedAt: now,
       warnings: [],
       pools: [{ id: "claude-credits@side", windows: [] }],
@@ -212,6 +213,7 @@ describe("renderUsage", () => {
   it("nests each credit pool under the account of its name and lists API-only pools after the accounts, marking an estimate", () => {
     const credit = (name: string, left: number, estimated = false) => ({
       id: `claude-credits@${name}`,
+      login: "claude@default",
       fetchedAt: now,
       warnings: [],
       pools: [
@@ -253,6 +255,49 @@ describe("renderUsage", () => {
         "│ ● lab · API credits only · runs under claude@default",
         "│ API credits $50 of $200 left · expires Dec 20",
       ],
+    );
+  });
+
+  it("nests a credit pool under the login with its owner email, whatever its name", () => {
+    const snapshot: Snapshot = {
+      ...fixture,
+      readings: [
+        {
+          id: "claude@default",
+          fetchedAt: now,
+          warnings: [],
+          pools: [{ id: "claude@default", windows: [short(1)] }],
+        },
+        {
+          id: "claude@k1c",
+          fetchedAt: now,
+          warnings: [],
+          pools: [{ id: "claude@k1c", windows: [short(1)] }],
+        },
+        {
+          id: "claude-credits@default",
+          login: "claude@k1c",
+          owner: "claude@k1c",
+          fetchedAt: now,
+          warnings: [],
+          pools: [
+            {
+              id: "claude-credits@default",
+              windows: [{ ...period(0.9, dec20), periodHours: 720 }],
+              usd: { left: 180, granted: 200 },
+            },
+          ],
+        },
+      ],
+      next: [],
+      notOffered: [],
+      tasks: [],
+    };
+    const out = stripVTControlCharacters(renderUsage(snapshot, { color: false, width: 100, now }));
+    const lines = out.split("\n").filter((l) => /●|API credits/.test(l));
+    assert.deepEqual(
+      lines.map((l) => l.replace(/ +█.*?\d+% +/, " ").replace(/ +/g, " ")),
+      ["│ ● default", "│ ● k1c", "│ API credits $180 of $200 left · expires Dec 20"],
     );
   });
 

@@ -1233,7 +1233,7 @@ export async function creditsStatus(
   const pools = await io.task(
     "Reading credit pools and their keys",
     async () => {
-      const { config, routable, creditPools, credits, read } = await loadRouting(adapters);
+      const { config, creditPools, credits, read } = await loadRouting(adapters);
       for (const key of new Set([...creditPools.keys()].map((id) => parseCreditPool(id)?.key as CreditKey)))
         await read(key, 0);
       const lines: ["ok" | "warn", string][] = [];
@@ -1256,12 +1256,7 @@ export async function creditsStatus(
               : []),
           ].join(" · ");
         }
-        const parts = [
-          id,
-          name,
-          balance,
-          `runs under ${creditLogin(id, routable) ?? "no consented account"}`,
-        ];
+        const parts = [id, name, balance, `runs under ${reading.login ?? "no consented account"}`];
         let ok = pool?.usd !== undefined;
         const command = isRecord(entry) ? entry.keyCommand : undefined;
         if (parseCreditPool(id) && Array.isArray(command) && command.every((a) => typeof a === "string")) {
@@ -1533,6 +1528,8 @@ async function addPool(
   const login = creditLogin(
     id,
     consentedAccounts(prior, new Map(), owner.agent).map(({ account }) => instanceId(owner.agent, account)),
+    new Map(),
+    pool.email,
   );
   io.log(
     "ok",

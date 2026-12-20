@@ -14,7 +14,6 @@ import {
   type AgentId,
   type Ask,
   agentOf,
-  creditLogin,
   DEFAULT_ACCOUNT,
   instanceId,
   isCreditKey,
@@ -165,6 +164,7 @@ export interface Snapshot {
     source?: string;
     email?: string;
     login?: string;
+    owner?: string; // a credit pool's: its login, when that login's email is the pool's owner email
     fetchedAt?: number;
     warnings: string[];
     pools: Array<{
@@ -221,14 +221,14 @@ function snapshotReading(
   reading: UsageReading,
   rows: Map<string, PoolRow>,
   at: number,
-  login?: string,
 ): SnapshotReading {
   return {
     id,
     ...(reading.error !== undefined ? { skipped: reading.error } : {}),
     ...(reading.source !== undefined ? { source: reading.source } : {}),
     ...(reading.email !== undefined ? { email: reading.email } : {}),
-    ...(login !== undefined ? { login } : {}),
+    ...(reading.login !== undefined ? { login: reading.login } : {}),
+    ...(reading.owner !== undefined ? { owner: reading.owner } : {}),
     fetchedAt: reading.fetchedAt,
     warnings: reading.warnings,
     pools: reading.pools.map((pool) => {
@@ -254,20 +254,8 @@ async function usageState(
   driver: AgentId | null,
   maxAgeMs: number,
 ): Promise<Omit<Snapshot, "cliVersion" | "hosts" | "tasks">> {
-  const {
-    config,
-    tiers,
-    offered,
-    creditPools,
-    routable,
-    reads,
-    readings,
-    credits,
-    read,
-    lanes,
-    routeTasks,
-    holderOf,
-  } = await loadRouting(adapters);
+  const { config, tiers, offered, creditPools, reads, readings, credits, read, lanes, routeTasks, holderOf } =
+    await loadRouting(adapters);
   await Promise.all(reads.map((id) => read(id, maxAgeMs)));
   const at = Date.now();
   const none = new Set<string>();
@@ -298,13 +286,7 @@ async function usageState(
             `your custom tiers name no ${key} entry, so ${id} is never spent; add one with schmear tiers set, or run schmear tiers reset`,
           ]
         : [];
-    return snapshotReading(
-      id,
-      { ...reading, warnings: [...reading.warnings, ...unspent] },
-      rows,
-      at,
-      creditLogin(id, routable),
-    );
+    return snapshotReading(id, { ...reading, warnings: [...reading.warnings, ...unspent] }, rows, at);
   });
   blocks.push(...creditBlocks);
   // One route() call per tier holding one task, so the batch split never changes a line.

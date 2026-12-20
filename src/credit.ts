@@ -191,7 +191,7 @@ function entryError(id: string, entry: unknown): string | undefined {
   if (!parsed) return "credit pool id invalid";
   const invalid = (field: string) => `credit pool config invalid: ${field}`;
   if (!isRecord(entry) || Array.isArray(entry)) return invalid("not an object");
-  const { keyCommand, overageOff, taskCapUsd, org, billingAccount, grantUsd } = entry;
+  const { keyCommand, overageOff, taskCapUsd, org, billingAccount, grantUsd, email } = entry;
   if (
     !Array.isArray(keyCommand) ||
     keyCommand.length === 0 ||
@@ -207,6 +207,11 @@ function entryError(id: string, entry: unknown): string | undefined {
   if (grantUsd !== undefined && !(typeof grantUsd === "number" && Number.isFinite(grantUsd) && grantUsd > 0))
     return invalid("grantUsd");
   if (parsed.key === "claude-credits" && !(typeof org === "string" && org.length > 0)) return invalid("org");
+  if (
+    email !== undefined &&
+    !(parsed.key === "claude-credits" && typeof email === "string" && email.length > 0)
+  )
+    return invalid("email");
   if (parsed.key === "gemini-credits") {
     // agy has no budget stop, so a cap would be ledger-only.
     if (taskCapUsd !== undefined) return invalid("taskCapUsd");

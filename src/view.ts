@@ -4,9 +4,7 @@ import type { Snapshot } from "./server.ts";
 import type { TaskRow } from "./tasks.ts";
 import {
   type AgentId,
-  creditLogin,
   DEFAULT_ACCOUNT,
-  instanceId,
   type Pool,
   parseCreditPool,
   parseInstance,
@@ -98,6 +96,8 @@ export interface QuotaReading {
     route?: string;
     out?: boolean;
   }>;
+  login?: string; // a credit pool's: the instance it runs under
+  owner?: string; // a credit pool's: that instance when its login email is the pool's owner email
 }
 
 /** An account's pools and warnings, with `credits` (the credit pool readings it owns) nested under it. */
@@ -131,8 +131,10 @@ export function quotaAccount(account: string, reading: QuotaReading, credits: Qu
   };
 }
 
-/** A credit reading's agent and owning account: pool `<key>@<n>` belongs to `<agentOf(key)>@<n>`. An unparseable id (a 0.4-shape key) falls back to `claude@default`. */
+/** A credit reading's agent and owning account: the login with its owner email, else pool `<key>@<n>` belongs to `<agentOf(key)>@<n>`. An unparseable id (a 0.4-shape key) falls back to `claude@default`. */
 function creditOwner(reading: QuotaReading): { agent: AgentId; account: string } {
+  const owner = reading.owner === undefined ? undefined : parseInstance(reading.owner);
+  if (owner) return owner;
   const parsed = parseCreditPool(reading.pools[0]?.id ?? "");
   return { agent: parsed?.agent ?? "claude", account: parsed?.name ?? DEFAULT_ACCOUNT };
 }
@@ -153,11 +155,7 @@ export function apiOnlyAccounts(agent: AgentId, accounts: string[], credits: Quo
       return owner.agent === agent && !accounts.includes(owner.account);
     })
     .map((c) => {
-      const login = creditLogin(
-        c.pools[0]?.id ?? "",
-        accounts.map((a) => instanceId(agent, a)),
-      );
-      const label = `${creditOwner(c).account} · API credits only${login ? ` · runs under ${login}` : ""}`;
+      const label = `${creditOwner(c).account} · API credits only${c.login ? ` · runs under ${c.login}` : ""}`;
       return quotaAccount(label, { warnings: [], pools: [] }, [c]);
     });
 }
@@ -395,6 +393,8 @@ function snapshotQuotas(s: Snapshot): QuotaRows {
   const toQuota = (r: SnapshotReading): QuotaReading => ({
     ...(r.skipped !== undefined ? { error: r.skipped } : {}),
     ...(r.email !== undefined ? { email: r.email } : {}),
+    ...(r.login !== undefined ? { login: r.login } : {}),
+    ...(r.owner !== undefined ? { owner: r.owner } : {}),
     warnings: r.warnings,
     pools: r.pools.map((p) => ({
       id: p.id,

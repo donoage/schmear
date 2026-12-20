@@ -26,7 +26,7 @@ import {
 } from "../src/credit.ts";
 import { decodeSession, delegate, encodeSession, loadRouting } from "../src/delegate.ts";
 import { route } from "../src/router.ts";
-import { usageText } from "../src/server.ts";
+import { snapshot, usageText } from "../src/server.ts";
 import { configPath, readOffered, stateDir, writeAtomic } from "../src/state.ts";
 import { candidates, DEFAULT_TIERS, parseTiers } from "../src/tiers.ts";
 import type {
@@ -410,11 +410,15 @@ describe("parseCredits", () => {
         "claude-credits@nogrant": { ...POOL, grantUsd: 0 },
         "claude-credits@textgrant": { ...POOL, grantUsd: "100" },
         "claude-credits@infgrant": { ...POOL, grantUsd: Number.POSITIVE_INFINITY },
+        "claude-credits@mail": { ...POOL, org: ORG_B, email: "a@x.com" },
+        "claude-credits@nomail": { ...POOL, email: "" },
+        "claude-credits@nummail": { ...POOL, email: 7 },
+        "gemini-credits@mail": { keyCommand: ["k"], overageOff: true, email: "a@x.com" },
       },
       ROUTABLE,
       7,
     );
-    assert.deepEqual([...pools.keys()], [ID]);
+    assert.deepEqual([...pools.keys()], [ID, "claude-credits@mail"]);
     assert.deepEqual(Object.fromEntries([...invalid].map(([id, r]) => [id, r.error])), {
       keyCommand: "credit pool id invalid",
       "claude-credits@Bad_Name": "credit pool id invalid",
@@ -425,6 +429,9 @@ describe("parseCredits", () => {
       "claude-credits@nogrant": "credit pool config invalid: grantUsd",
       "claude-credits@textgrant": "credit pool config invalid: grantUsd",
       "claude-credits@infgrant": "credit pool config invalid: grantUsd",
+      "claude-credits@nomail": "credit pool config invalid: email",
+      "claude-credits@nummail": "credit pool config invalid: email",
+      "gemini-credits@mail": "credit pool config invalid: email",
     });
     assert.deepEqual(invalid.get("claude-credits@open")?.pools, [
       { id: "claude-credits@open", agent: "claude", account: "open", keys: ["claude-credits"], windows: [] },
@@ -886,6 +893,7 @@ describe("credit spend path", () => {
     agents?: Config["agents"];
     claudeLeft?: number;
     usageError?: string;
+    emails?: Record<string, string>; // login email by CLAUDE_CONFIG_DIR, `default` for none
     script?: (lane: Lane, n: number) => FakeAgentScript;
     setModel?: boolean;
   }) {
@@ -907,12 +915,14 @@ describe("credit spend path", () => {
       home: { env: "CLAUDE_CONFIG_DIR", login: [] },
       isClient: () => false,
       find: async () => ({ error: "not used" }),
-      async readUsage() {
+      async readUsage(_bin, env) {
         usageReads++;
+        const email = o.emails?.[env?.CLAUDE_CONFIG_DIR ?? "default"];
         return {
           agent: "claude",
           fetchedAt: Date.now(),
           warnings: [],
+          ...(email ? { email } : {}),
           ...(o.usageError ? { error: o.usageError } : {}),
           pools: [
             {
@@ -1039,6 +1049,45 @@ describe("credit spend path", () => {
     await delegate({ tasks: tasks(1) }, noAbort(), adapters);
     assert.equal(launched[0]?.id, "claude-credits@main:haiku");
     assert.deepEqual(logins, [asWork]);
+  });
+
+  it("a pool with an owner email runs as and nests under the login with that email, whatever its name", async () => {
+    const { adapters, launched, logins } = await setup({
+      agents: withWork(true, true),
+      credits: { "claude-credits@default": { ...POOL, keyCommand, email: "w@x.com" } },
+      emails: { default: "d@x.com", [WORK_HOME]: "w@x.com" },
+      claudeLeft: 0,
+    });
+    const results = await delegate({ tasks: tasks(1) }, noAbort(), adapters);
+    assert.equal(results[0]?.status, "done");
+    assert.equal(launched[0]?.id, "claude-credits@default:haiku");
+    assert.deepEqual(logins, [asWork]);
+    const text = await usageText(adapters, null);
+    assert.ok(!text.includes("is not signed in"), text);
+    const snap = await snapshot(adapters, null, 0);
+    const pool = snap.readings.find((r) => r.id === "claude-credits@default");
+    assert.equal(pool?.login, "claude@work");
+    assert.equal(pool?.owner, "claude@work");
+  });
+
+  it("a pool whose owner email no login has runs under its name's login, with a warning", async () => {
+    const { adapters, logins } = await setup({
+      agents: withWork(true, true),
+      credits: { "claude-credits@work": { ...POOL, keyCommand, email: "gone@x.com" } },
+      emails: { default: "d@x.com", [WORK_HOME]: "w@x.com" },
+      claudeLeft: 0,
+    });
+    const results = await delegate({ tasks: tasks(1) }, noAbort(), adapters);
+    assert.equal(results[0]?.status, "done");
+    assert.deepEqual(logins, [asWork]);
+    const text = await usageText(adapters, null);
+    assert.ok(
+      text.includes("warning: owner gone@x.com is not signed in to any profile; runs under claude@work"),
+      text,
+    );
+    const pool = (await snapshot(adapters, null, 0)).readings.find((r) => r.id === "claude-credits@work");
+    assert.equal(pool?.login, "claude@work");
+    assert.equal(pool?.owner, undefined);
   });
 
   const gone = (agents: Config["agents"]): Config["agents"] => ({

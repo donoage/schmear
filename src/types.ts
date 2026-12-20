@@ -92,6 +92,8 @@ export interface UsageReading {
   warnings: string[];
   source?: string; // the step that produced the reading, when an agent has several
   email?: string; // the login's account email, when the adapter knows it
+  login?: string; // a credit pool's: the instance it runs under (`creditLogin`)
+  owner?: string; // a credit pool's: that instance when its login email is the pool's owner email
 }
 
 /** An adapter's reading: `read` (delegate.ts) sets the account and suffixes pool ids with it. */
@@ -122,6 +124,7 @@ export interface CreditPoolConfig {
   org?: string; // Claude: Console org uuid
   billingAccount?: string; // Google: the Cloud Billing account the credit is applied to
   grantUsd?: number; // the owner plan's monthly API credit, the estimate's base when no session reads the pool
+  email?: string; // Claude: the owner's login email
 }
 
 /** A way to spend a pool. */
@@ -136,14 +139,28 @@ export interface Lane {
 }
 
 /**
- * The instance a credit pool launches as: its owner `<agent>@<name>` when routable, else the agent's first routable
- * instance (`routable` lists each agent's default first). Undefined for no such instance or a non-pool id.
+ * The instance a credit pool launches as: the routable instance of its agent whose login email (`emails`, by instance
+ * id) is `ownerEmail`, labeled ones first; else its owner `<agent>@<name>` when routable, else the agent's first
+ * routable instance (`routable` lists each agent's default first). Undefined for no such instance or a non-pool id.
  */
-export function creditLogin(poolId: string, routable: string[]): string | undefined {
+export function creditLogin(
+  poolId: string,
+  routable: string[],
+  emails: ReadonlyMap<string, string>,
+  ownerEmail?: string,
+): string | undefined {
   const pool = parseCreditPool(poolId);
   if (!pool) return undefined;
+  const mine = routable.filter((id) => parseInstance(id)?.agent === pool.agent);
+  const isDefault = (id: string) => parseInstance(id)?.account === DEFAULT_ACCOUNT;
+  const byEmail =
+    ownerEmail === undefined
+      ? undefined
+      : [...mine.filter((id) => !isDefault(id)), ...mine.filter(isDefault)].find(
+          (id) => emails.get(id) === ownerEmail,
+        );
   const owner = instanceId(pool.agent, pool.name);
-  return routable.includes(owner) ? owner : routable.find((id) => parseInstance(id)?.agent === pool.agent);
+  return byEmail ?? (mine.includes(owner) ? owner : mine[0]);
 }
 
 /** Asks the driver's user to pick one of a permission request's options (§12). Resolves to the chosen optionId, or undefined on decline or cancel; throws on error. */

@@ -332,6 +332,10 @@ export function sameLogins(ordered: [string, UsageReading][]): [string, UsageRea
   return ordered.map(([id, r]) => [id, marked.get(id) ?? r]);
 }
 
+/** Each reading's login email by instance id, when it has one and no error: what `creditLogin` matches an owner against. */
+export const loginEmails = (readings: Map<string, UsageReading>): Map<string, string> =>
+  new Map([...readings].flatMap(([id, r]) => (r.email && !r.error ? [[id, r.email] as const] : [])));
+
 /**
  * The usage cache key of a subscription instance. The cache is shared across processes, and `@default` reads whatever
  * login the agent's home env var points at, so a set one is part of its key.
@@ -399,13 +403,43 @@ export async function loadRouting(adapters: Partial<Record<AgentId, AgentAdapter
   );
   const offered: Offered = {};
   const { pools: creditPools, invalid } = parseCredits(config.credits, routable);
-  const credits = new Map<string, UsageReading>(invalid); // by pool id
+  const creditReads = new Map<string, UsageReading>(invalid); // credit readings by pool id, as read
+  const credits = new Map<string, UsageReading>(); // the same, with the login each runs under
+  const ownerOf = (id: string): string | undefined =>
+    creditLogin(id, routable, loginEmails(readings), creditPools.get(id)?.email);
+  /** Sets each credit reading's login and owner; warns when its owner email is on no read login of its agent (§13). */
+  const placeCredits = (): void => {
+    const emails = loginEmails(readings);
+    for (const [id, r] of creditReads) {
+      const login = ownerOf(id);
+      const email = creditPools.get(id)?.email;
+      const agent = parseCreditPool(id)?.agent;
+      const allRead = routable.every((i) => parseInstance(i)?.agent !== agent || readings.has(i));
+      const owned = email !== undefined && login !== undefined && emails.get(login) === email;
+      const lost = email !== undefined && login !== undefined && allRead && !owned;
+      credits.set(id, {
+        ...r,
+        ...(login === undefined ? {} : { login }),
+        ...(owned ? { owner: login } : {}),
+        ...(lost
+          ? {
+              warnings: [
+                ...r.warnings,
+                `owner ${email} is not signed in to any profile; runs under ${login}`,
+              ],
+            }
+          : {}),
+      });
+    }
+  };
+  placeCredits();
   const fresh = new Map<string, UsageReading>(); // subscription readings as read, before sameLogins
   /** Reads an instance's subscription (the reading and its pools carry the account, and pool ids gain `@account`) or a credit key's pool balances. */
   const read = async (instance: string, maxAgeMs: number): Promise<void> => {
     if (isCreditKey(instance)) {
       for (const [id, reading] of await readCreditPools(CREDIT_AGENTS[instance], creditPools, maxAgeMs))
-        credits.set(id, reading);
+        creditReads.set(id, reading);
+      placeCredits();
       return;
     }
     if (!routable.includes(instance)) return;
@@ -487,6 +521,7 @@ export async function loadRouting(adapters: Partial<Record<AgentId, AgentAdapter
       return parseInstance(id)?.agent === agent && r ? [[id, r] as [string, UsageReading]] : [];
     });
     for (const [id, r] of sameLogins(ordered)) readings.set(id, r);
+    placeCredits();
   };
   const reads = [
     ...routable,
@@ -499,7 +534,7 @@ export async function loadRouting(adapters: Partial<Record<AgentId, AgentAdapter
   // A credit pool runs as its owner, or another login of its agent (§13); only loaded pools route, so one exists.
   const loginOf = (lane: Lane): string =>
     isCreditKey(lane.key)
-      ? (creditLogin(keyId(lane.key, lane.account), routable) as string)
+      ? (ownerOf(keyId(lane.key, lane.account)) as string)
       : instanceId(lane.agent, lane.account);
   // Every key, not only the tier list's, so a pinned model outside the list is found.
   const keysOf = (agent: AgentId): LaneKey[] =>
@@ -576,6 +611,7 @@ export async function delegate(
     tiers,
     offered,
     creditPools,
+    routable,
     readings,
     credits,
     binOf,
@@ -606,8 +642,13 @@ export async function delegate(
         ]
       : lanes(task);
   };
+  // A pool with an owner email runs as the login that reads it, so its agent's logins are read too.
+  const readsOfLane = (lane: Lane): string[] =>
+    isCreditKey(lane.key) && creditPools.get(keyId(lane.key, lane.account))?.email !== undefined
+      ? [lane.key, ...routable.filter((id) => parseInstance(id)?.agent === lane.agent)]
+      : [readOf(lane)];
   const readsOf = (indices: number[]): Set<string> =>
-    new Set(indices.flatMap((i) => lanesFor(i).map(readOf)));
+    new Set(indices.flatMap((i) => lanesFor(i).flatMap(readsOfLane)));
   const notesOf = input.tasks.map((): string[] => []);
   const logReadNoted = new Set<number>();
   /** Routes the tasks at `indices` counting every running lane, and claims each assigned lane with no `await` between the two (§10 step 3). */

@@ -481,13 +481,35 @@ describe("credit pool ids", () => {
 
   it("creditLogin is the pool's owner when consented, else its agent's first consented instance", () => {
     const routable = ["claude@default", "claude@work", "agy@default", "agy@work"];
-    assert.equal(creditLogin("claude-credits@work", routable), "claude@work");
-    assert.equal(creditLogin("claude-credits@side", routable), "claude@default");
-    assert.equal(creditLogin("claude-credits@side", ["agy@default", "claude@work"]), "claude@work");
-    assert.equal(creditLogin("claude-credits@work", ["agy@default"]), undefined);
-    assert.equal(creditLogin("gemini-credits@work", routable), "agy@work");
-    assert.equal(creditLogin("gemini-credits@side", routable), "agy@default");
-    assert.equal(creditLogin("claude@work", routable), undefined);
-    assert.equal(creditLogin("claude-credits", routable), undefined);
+    const none = new Map<string, string>();
+    assert.equal(creditLogin("claude-credits@work", routable, none), "claude@work");
+    assert.equal(creditLogin("claude-credits@side", routable, none), "claude@default");
+    assert.equal(creditLogin("claude-credits@side", ["agy@default", "claude@work"], none), "claude@work");
+    assert.equal(creditLogin("claude-credits@work", ["agy@default"], none), undefined);
+    assert.equal(creditLogin("gemini-credits@work", routable, none), "agy@work");
+    assert.equal(creditLogin("gemini-credits@side", routable, none), "agy@default");
+    assert.equal(creditLogin("claude@work", routable, none), undefined);
+    assert.equal(creditLogin("claude-credits", routable, none), undefined);
+  });
+
+  it("creditLogin runs a pool with an owner email as the login with that email, labeled before default", () => {
+    const routable = ["claude@default", "claude@work", "claude@home", "agy@default"];
+    const emails = new Map([
+      ["claude@default", "a@x.com"],
+      ["claude@work", "b@x.com"],
+      ["claude@home", "a@x.com"],
+      ["agy@default", "c@x.com"],
+    ]);
+    // By email, whatever the label.
+    assert.equal(creditLogin("claude-credits@work", routable, emails, "a@x.com"), "claude@home");
+    assert.equal(creditLogin("claude-credits@default", routable, emails, "b@x.com"), "claude@work");
+    // Only @default has it.
+    assert.equal(
+      creditLogin("claude-credits@work", routable, new Map([["claude@default", "a@x.com"]]), "a@x.com"),
+      "claude@default",
+    );
+    // Another agent's login never matches; no match falls back to the label rule.
+    assert.equal(creditLogin("claude-credits@work", routable, emails, "c@x.com"), "claude@work");
+    assert.equal(creditLogin("claude-credits@side", routable, emails, "z@x.com"), "claude@default");
   });
 });
