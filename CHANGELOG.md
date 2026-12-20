@@ -2,13 +2,13 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions are 0.x until 1.0, and a minor version may break. Breaking means a change to the `delegate` or `usage` tool schemas, config `version: 1` and its keys, the lane keys in tier entries, or the CLI commands and flags.
 
-## [Unreleased]
+## [0.11.0] - 2026-12-19
 
 ### Changed
 
 - Labeled profiles are the fixed accounts: when `@default` shares a labeled profile's login, `@default` is skipped (`routes as <account>`) and the labeled profile routes, and the driver's reserve and tie-break go to that profile (the session holder) instead of `@default`. `schmear init` now accepts a labeled profile on `@default`'s login.
 - `usage` gains an additive `holder` field in its JSON snapshot, and a `holder:` line in its text.
-- A Claude credit pool records its owner's login `email`, and schmear runs and nests the pool under the profile with that login instead of the one its name matches; a pool whose owner is signed in nowhere warns and runs under the fallback login. `schmear init` backfills the email for labeled-owner pools, warns about pools added under `default` without one, and sets `grantUsd` from the owner's detected plan (removed for Pro). `creditLogin` takes the login emails and the owner email.
+- A Claude credit pool records its owner's login `email`, and schmear runs and nests the pool under the profile with that login instead of the one its name matches; a pool whose owner is signed in nowhere warns and runs under the fallback login. `schmear init` backfills the email for labeled-owner pools, warns about pools added under `default` without one, and sets `grantUsd` from the owner's detected plan (removed for Pro).
 
 ## [0.10.0] - 2026-12-18
 
