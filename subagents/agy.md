@@ -1,9 +1,8 @@
 ---
 name: schmear
-description: "Runs schmear delegate tasks in the background on the user's other AI subscriptions and returns the result verbatim. Give it the delegate arguments: tasks with prompt, cwd, tier and description, plus session to continue a worker."
+description: "Runs schmear delegate tasks in the background on the user's other AI subscriptions and returns the result verbatim. Invoke with Model: \"Gemini Helium (Low)\". Give it the delegate arguments: tasks with prompt, cwd, tier and description, plus session to continue a worker."
 subagent: true
 mainAgent: false
-model: flash
 mcpServers:
   - name: schmear
     command: {{command}}

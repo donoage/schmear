@@ -193,7 +193,7 @@ export const cursorAdapter: AgentAdapter = {
       command: bin,
       args: ["acp"],
       env: workerEnv(env),
-      // cursor-agent ACP encodes effort inside the model id (e.g. `claude-opus-5-5[context=300k,effort=medium,fast=false]`)
+      // cursor-agent ACP encodes effort inside the model id (e.g. `claude-opus-5-6[context=300k,reasoning_effort=high,fast=false]`)
       // and has no separate `thought_level` config option.
       config: { mode: "agent", model: lane.model },
       failReply: FAIL_REPLY_RE,

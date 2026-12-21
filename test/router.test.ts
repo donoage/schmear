@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { window } from "../src/agents/shared.ts";
 import { type PoolRow, route } from "../src/router.ts";
-import { candidates, DEFAULT_TIERS, parseTiers } from "../src/tiers.ts";
+import { candidates, parseTiers } from "../src/tiers.ts";
 import type { AgentId, Config, Lane, LaneKey, Pool, UsageReading, Window } from "../src/types.ts";
 import { agentOf } from "../src/types.ts";
+import { LADDER } from "./ladder.ts";
 
 const NOW = Date.UTC(2026, 10, 21);
 const H = 3.6e6;
-const DEFAULT = parseTiers(DEFAULT_TIERS);
+const DEFAULT = parseTiers(LADDER);
 
 const lane = (key: LaneKey, model: string, tier = 1, effort = "medium"): Lane => ({
   id: `${key}@default:${model}`,
@@ -290,7 +291,7 @@ describe("route: candidates", () => {
       readings: [claude(opus)],
       tasks: [candidates(3, DEFAULT, {}, "default"), candidates(2, DEFAULT, {}, "default")],
     });
-    assert.deepEqual(ids, ["claude@default:fable", "claude@default:sonnet"]);
+    assert.deepEqual(ids, [null, "claude@default:sonnet"]);
   });
 
   it("an out parent claude pool also marks claude-fable out instead of ok", () => {

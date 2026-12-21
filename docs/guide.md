@@ -44,10 +44,10 @@ pool agy-gemini@default: period 7d 62% left, resets 2026-11-28T10:20:26.000Z; sh
 pool agy-3p@default: period 7d 0% left, resets 2026-11-25T01:20:13.000Z | pace - | out: period window 0% left, threshold 2%
 
 next: tier 1 → grok@default:grok-4.7 (medium)
-next: tier 2 → claude@default:sonnet (medium)
-next: tier 3 → claude@default:opus (medium)
-next: tier 4 → claude@default:opus (high)
-next: tier 5 → claude@default:fable (high)
+next: tier 2 → claude@default:opus (medium)
+next: tier 3 → claude@default:opus (high)
+next: tier 4 → claude@default:opus (xhigh)
+next: tier 5 → claude@default:opus (max)
 ```
 
 ## Install
@@ -84,7 +84,7 @@ Tested against `claude` 2.1.353, `codex` 0.179.0, `grok` 1.0.116, `agy` 1.6.1, `
 
 ## Routing
 
-- **Tiers are a floor.** Tiers are an ordered list, weakest first. The default has five, referenced to Anthropic's Haiku, Sonnet, Opus, Opus at `high` and Fable at `high` (each at `medium` unless named); each tier names the `lane:model@effort` entries that qualify, and the ratings and sources are in [`research/model-tiers.md`](research/model-tiers.md) §3; the list is [below](#tier-configuration). `tier` is 1 to the list's length. A task may run on a stronger tier, never a weaker one. There is no `effort` parameter: more thinking is a higher tier, unless the task pins `model@effort`. Models an account does not offer are dropped.
+- **Tiers are a floor.** Tiers are an ordered list, weakest first. The default has five, referenced to Anthropic's Sonnet at `medium`, then Opus at `medium`, `high`, `xhigh` and `max`; each tier names the `lane:model@effort` entries that qualify, and the ratings and sources are in [`research/model-tiers.md`](research/model-tiers.md) §3; the list is [below](#tier-configuration). `tier` is 1 to the list's length. A task may run on a stronger tier, never a weaker one. There is no `effort` parameter: more thinking is a higher tier, unless the task pins `model@effort`. Models an account does not offer are dropped.
 - **Pace.** Each usage window gives `(remaining - threshold) x periodHours / hoursUntilReset`, so the pool with the most unused quota per hour left leads. The pool's pace is the minimum over its period windows (weekly, 30-day).
 - **Floor.** A pool at or below 2% remaining in any window, including a 5-hour one, counts as out. A pool that cannot be read is skipped.
 - **Reserve.** The session holder, your driver's own subscription, holds back 5% of every period window by default, waived in the last 2 hours before reset; set it per agent with `reserve` (the 2% floor still holds). The driver is identified from the MCP handshake. The holder is the login your agent's CLI is signed in to (`@default`), or the labeled profile on that same email when you have one.
@@ -104,11 +104,11 @@ Edit the list from a script or app: `schmear tiers --json` (or `schmear tiers` w
 ```json
 [
   [
-    "claude:haiku@medium",
+    "claude:sonnet@medium",
     "codex:gpt-6-luna@max",
     "grok:grok-4.7@medium",
     "agy-gemini:gemini-helium@medium",
-    "agy-3p:claude-sonnet-5-5@medium",
+    "agy-3p:claude-sonnet-5-6@medium",
     "opencode-go:opencode-go/deepseek-v4.1-flash@high",
     "opencode-go:opencode-go/kimi-k3.1-pro@max",
     "opencode-go:opencode-go/glm-5.4@high",
@@ -117,44 +117,44 @@ Edit the list from a script or app: `schmear tiers --json` (or `schmear tiers` w
     "opencode-go:opencode-go/gpt-6-luna@max",
     "opencode-go:opencode-go/grok-4.7@medium",
     "cursor:claude-haiku-5-5[thinking=true,context=300k,reasoning_effort=high]@high",
-    "claude-credits:haiku@medium",
-    "gemini-credits:gemini-helium@high"
-  ],
-  [
-    "claude:sonnet@medium",
-    "codex:gpt-6.1-terra@medium",
-    "agy-gemini:gemini-helium@high",
-    "agy-3p:claude-sonnet-5-5@medium",
-    "opencode-go:opencode-go/deepseek-v4.1-flash@high",
-    "opencode-go:opencode-go/minimax-m4@medium",
-    "cursor:gpt-6.1-terra[context=272k,reasoning=medium,fast=false]@medium",
     "claude-credits:sonnet@medium",
     "gemini-credits:gemini-helium@high"
   ],
   [
     "claude:opus@medium",
-    "codex:gpt-6.1-terra@max",
-    "agy-gemini:gemini-helium@xhigh",
-    "agy-3p:claude-opus-5-5@medium",
-    "cursor:claude-opus-5-5[context=300k,effort=medium,fast=false]@medium",
+    "codex:gpt-6.1-terra@medium",
+    "agy-gemini:gemini-helium@high",
+    "agy-3p:claude-sonnet-5-6@medium",
+    "opencode-go:opencode-go/deepseek-v4.1-flash@high",
+    "opencode-go:opencode-go/minimax-m4@medium",
+    "cursor:gpt-6.1-terra[context=272k,reasoning=medium,fast=false]@medium",
     "claude-credits:opus@medium",
-    "gemini-credits:gemini-4-neon@high"
+    "gemini-credits:gemini-helium@high"
   ],
   [
     "claude:opus@high",
-    "codex:gpt-6.2-sol@medium",
-    "agy-gemini:gemini-4-neon@high",
-    "agy-3p:claude-opus-5-5@high",
-    "cursor:gemini-helium[context=300k,reasoning_effort=high]@high",
+    "codex:gpt-6.1-terra@max",
+    "agy-gemini:gemini-helium@xhigh",
+    "agy-3p:claude-opus-5-6@medium",
+    "cursor:claude-opus-5-6[context=300k,reasoning_effort=high,fast=false]@high",
     "claude-credits:opus@high",
     "gemini-credits:gemini-4-neon@high"
   ],
   [
-    "claude:fable@high",
+    "claude:opus@xhigh",
+    "codex:gpt-6.2-sol@medium",
+    "agy-gemini:gemini-4-neon@high",
+    "agy-3p:claude-opus-5-6@high",
+    "cursor:gemini-helium[context=300k,reasoning_effort=high]@high",
+    "claude-credits:opus@xhigh",
+    "gemini-credits:gemini-4-neon@high"
+  ],
+  [
+    "claude:opus@max",
     "codex:gpt-6.3-astra@high",
     "agy-gemini:gemini-4-neon@xhigh",
     "cursor:gpt-6.3-astra[context=272k,reasoning=high,fast=false]@high",
-    "claude-credits:fable@high",
+    "claude-credits:opus@max",
     "gemini-credits:gemini-4-neon@high"
   ]
 ]
@@ -170,7 +170,7 @@ This two-tier list with a 10% Claude reserve is an example, not a rating:
   "agents": { "claude@default": { "consent": true, "path": "/usr/local/bin/claude" } },
   "tiers": [
     ["claude:sonnet@low", "codex:gpt-6.1-terra@medium", "agy-gemini:gemini-helium@medium"],
-    ["claude:opus@high", "agy-3p:claude-opus-5-5@high", "agy-gemini:gemini-4-neon@high"]
+    ["claude:opus@high", "agy-3p:claude-opus-5-6@high", "agy-gemini:gemini-4-neon@high"]
   ],
   "reserve": { "claude": 0.1 }
 }

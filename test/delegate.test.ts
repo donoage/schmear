@@ -35,6 +35,7 @@ import type {
   UsageReading,
 } from "../src/types.ts";
 import { type FakeAgentLog, type FakeAgentScript, fakeBin } from "./fake-agent.ts";
+import { LADDER } from "./ladder.ts";
 
 const FAKE_AGENT = fileURLToPath(new URL("./fake-agent.ts", import.meta.url));
 
@@ -111,7 +112,7 @@ const consented = (id: AgentId): NonNullable<Config["agents"][AgentId]> => ({
 
 function writeConfig(agents: Config["agents"], extra: Partial<Config> = {}): void {
   mkdirSync(join(xdgDir, "config", "schmear"), { recursive: true });
-  writeFileSync(configPath(), JSON.stringify({ version: 1, agents, ...extra }));
+  writeFileSync(configPath(), JSON.stringify({ version: 1, agents, tiers: LADDER, ...extra }));
 }
 
 beforeEach(() => writeConfig({ "claude@default": consented("claude") }));

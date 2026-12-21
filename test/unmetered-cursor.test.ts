@@ -92,20 +92,20 @@ describe("cursorAdapter", () => {
 
   it("launches cursor-agent in ACP mode with agent mode and model (no separate effort)", async () => {
     const lane: Lane = {
-      id: "cursor@default:claude-opus-5-5[context=300k,effort=medium,fast=false]",
+      id: "cursor@default:claude-opus-5-6[context=300k,reasoning_effort=high,fast=false]",
       agent: "cursor",
       account: "default",
       key: "cursor",
       tier: 3,
-      model: "claude-opus-5-5[context=300k,effort=medium,fast=false]",
-      effort: "medium",
+      model: "claude-opus-5-6[context=300k,reasoning_effort=high,fast=false]",
+      effort: "high",
     };
     const spec = await cursorAdapter.launch(lane, "/tmp", "/usr/local/bin/cursor-agent");
     assert.equal(spec.command, "/usr/local/bin/cursor-agent");
     assert.deepEqual(spec.args, ["acp"]);
     assert.deepEqual(spec.config, {
       mode: "agent",
-      model: "claude-opus-5-5[context=300k,effort=medium,fast=false]",
+      model: "claude-opus-5-6[context=300k,reasoning_effort=high,fast=false]",
     });
   });
 

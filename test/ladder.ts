@@ -1,0 +1,43 @@
+/** A fixed five-tier list for the routing tests, so a change to the product's DEFAULT_TIERS breaks none of them. */
+export const LADDER: string[][] = [
+  [
+    "claude:haiku@medium",
+    "codex:gpt-6-luna@max",
+    "grok:grok-4.7@medium",
+    "agy-gemini:gemini-helium@medium",
+    "agy-3p:claude-sonnet-5-6@medium",
+    "claude-credits:haiku@medium",
+    "gemini-credits:gemini-helium@high",
+  ],
+  [
+    "claude:sonnet@medium",
+    "codex:gpt-6.1-terra@medium",
+    "agy-gemini:gemini-helium@high",
+    "agy-3p:claude-sonnet-5-6@medium",
+    "claude-credits:sonnet@medium",
+    "gemini-credits:gemini-helium@high",
+  ],
+  [
+    "claude:opus@medium",
+    "codex:gpt-6.1-terra@max",
+    "agy-gemini:gemini-helium@xhigh",
+    "agy-3p:claude-opus-5-6@medium",
+    "claude-credits:opus@medium",
+    "gemini-credits:gemini-4-neon@high",
+  ],
+  [
+    "claude:opus@high",
+    "codex:gpt-6.2-sol@medium",
+    "agy-gemini:gemini-4-neon@high",
+    "agy-3p:claude-opus-5-6@high",
+    "claude-credits:opus@high",
+    "gemini-credits:gemini-4-neon@high",
+  ],
+  [
+    "claude:opus@xhigh",
+    "codex:gpt-6.3-astra@high",
+    "agy-gemini:gemini-4-neon@xhigh",
+    "claude-credits:opus@xhigh",
+    "gemini-credits:gemini-4-neon@high",
+  ],
+];

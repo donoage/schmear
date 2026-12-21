@@ -20,7 +20,7 @@ Do it yourself when the task is a few lines, when it depends on context from thi
 - Claude Code: the Agent tool, `subagent_type` "schmear".
 - Codex: `spawn_agent` with `agent_type` "schmear".
 - Grok, OpenCode: the schmear subagent.
-- Antigravity: `invoke_subagent` with schmear.
+- Antigravity: `invoke_subagent` with `TypeName: "schmear"` and `Model: "Gemini Helium (Low)"`.
 
 To follow up, message that subagent or launch a new one with the result's `session`. Call `delegate` directly only when you would wait for the result anyway.
 

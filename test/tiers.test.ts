@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { candidates, DEFAULT_TIERS, parseTiers, pinned } from "../src/tiers.ts";
 import { agentOf, LANE_KEYS } from "../src/types.ts";
+import { LADDER } from "./ladder.ts";
 
 const guide = readFileSync(fileURLToPath(new URL("../docs/guide.md", import.meta.url)), "utf8");
 
@@ -18,13 +19,13 @@ describe("DEFAULT_TIERS", () => {
   it("parses cleanly", () => {
     const parsed = parseTiers(DEFAULT_TIERS);
     assert.equal(parsed.length, 5);
-    assert.deepEqual(parsed[0][0], { key: "claude", model: "haiku", effort: "medium" });
+    assert.deepEqual(parsed[0][0], { key: "claude", model: "sonnet", effort: "medium" });
     assert.deepEqual(parsed[4], [
-      { key: "claude", model: "fable", effort: "high" },
+      { key: "claude", model: "opus", effort: "max" },
       { key: "codex", model: "gpt-6.3-astra", effort: "high" },
       { key: "agy-gemini", model: "gemini-4-neon", effort: "xhigh" },
       { key: "cursor", model: "gpt-6.3-astra[context=272k,reasoning=high,fast=false]", effort: "high" },
-      { key: "claude-credits", model: "fable", effort: "high" },
+      { key: "claude-credits", model: "opus", effort: "max" },
       { key: "gemini-credits", model: "gemini-4-neon", effort: "high" },
     ]);
   });
@@ -134,7 +135,7 @@ describe("parseTiers", () => {
 });
 
 describe("candidates", () => {
-  const defaultList = parseTiers(DEFAULT_TIERS);
+  const defaultList = parseTiers(LADDER);
 
   it("never returns a tier below the task's, and exact tier comes first", () => {
     for (const tier of [1, 2, 3, 4]) {
@@ -241,13 +242,13 @@ describe("candidates", () => {
   it("works on a 2-tier list", () => {
     const two = parseTiers([
       ["claude:sonnet@low", "codex:gpt-5.6-terra@medium", "agy-gemini:gemini-helium@medium"],
-      ["claude:opus@high", "agy-3p:claude-opus-5-5@high", "agy-gemini:gemini-4-neon@high"],
+      ["claude:opus@high", "agy-3p:claude-opus-5-6@high", "agy-gemini:gemini-4-neon@high"],
     ]);
     assert.deepEqual(
       candidates(2, two, {}, "default").map((l) => [l.id, l.tier, l.effort]),
       [
         ["claude@default:opus", 2, "high"],
-        ["agy-3p@default:claude-opus-5-5", 2, "high"],
+        ["agy-3p@default:claude-opus-5-6", 2, "high"],
         ["agy-gemini@default:gemini-4-neon", 2, "high"],
       ],
     );
@@ -314,21 +315,21 @@ describe("pinned", () => {
   });
 
   it("runs an agy model only on the key of the quota group it spends, though every agy key offers it", () => {
-    const all = ["gemini-4-neon", "claude-opus-5-5"];
+    const all = ["gemini-4-neon", "claude-opus-5-6"];
     const offered = { "agy-gemini@default": all, "agy-3p@default": all };
     const keyOf = (model: string) =>
       pinned(1, model, "high", list, offered, "default", agyKeys).map((l) => l.key);
     assert.deepEqual(keyOf("gemini-4-neon"), ["agy-gemini"]);
-    assert.deepEqual(keyOf("claude-opus-5-5"), ["agy-3p"]);
+    assert.deepEqual(keyOf("claude-opus-5-6"), ["agy-3p"]);
   });
 
   it("falls back to the sibling agy subscription key's offered list when one agy key has no cache", () => {
-    const all = ["gemini-4-neon", "claude-opus-5-5"];
+    const all = ["gemini-4-neon", "claude-opus-5-6"];
     assert.deepEqual(
-      pinned(3, "claude-opus-5-5", "medium", list, { "agy-gemini@default": all }, "default", agyKeys).map(
+      pinned(3, "claude-opus-5-6", "medium", list, { "agy-gemini@default": all }, "default", agyKeys).map(
         (l) => l.id,
       ),
-      ["agy-3p@default:claude-opus-5-5"],
+      ["agy-3p@default:claude-opus-5-6"],
     );
     assert.deepEqual(
       pinned(3, "gemini-4-neon", "medium", list, { "agy-3p@default": all }, "default", agyKeys).map(
@@ -353,7 +354,7 @@ describe("pinned", () => {
       );
     assert.deepEqual(credit("opus", custom, { "claude-credits@default": ["opus"] }), []);
     assert.deepEqual(
-      credit("claude-opus-5-5", custom, { "gemini-credits@default": ["claude-opus-5-5"] }),
+      credit("claude-opus-5-6", custom, { "gemini-credits@default": ["claude-opus-5-6"] }),
       [],
     );
     assert.deepEqual(credit("opus", parseTiers(DEFAULT_TIERS), { "claude-credits@default": ["opus"] }), [

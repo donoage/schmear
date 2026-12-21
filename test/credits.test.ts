@@ -28,7 +28,7 @@ import { decodeSession, delegate, encodeSession, loadRouting } from "../src/dele
 import { route } from "../src/router.ts";
 import { snapshot, usageText } from "../src/server.ts";
 import { configPath, readOffered, stateDir, writeAtomic } from "../src/state.ts";
-import { candidates, DEFAULT_TIERS, parseTiers } from "../src/tiers.ts";
+import { candidates, parseTiers } from "../src/tiers.ts";
 import type {
   AgentAdapter,
   Config,
@@ -41,6 +41,7 @@ import type {
 } from "../src/types.ts";
 import { formatDate } from "../src/view.ts";
 import { type FakeAgentLog, type FakeAgentScript, fakeBin, writeFakeAdapters } from "./fake-agent.ts";
+import { LADDER } from "./ladder.ts";
 
 process.env.XDG_DATA_HOME = mkdtempSync(join(tmpdir(), "schmear-data-"));
 writeFakeAdapters();
@@ -667,7 +668,7 @@ describe("readCreditPools", () => {
         config: { version: 1, agents: {} },
         exclude: new Set(),
         running: [],
-        tasks: [candidates(1, parseTiers(DEFAULT_TIERS), {}, "main")],
+        tasks: [candidates(1, parseTiers(LADDER), {}, "main")],
       });
       assert.equal(routed.assignments[0], null);
       assert.match(String(routed.pools[0]?.status), /^skipped: /);
@@ -693,7 +694,7 @@ describe("estimated balance", () => {
       config: { version: 1, agents: {} },
       exclude: new Set(),
       running: [],
-      tasks: [candidates(1, parseTiers(DEFAULT_TIERS), {}, "main")],
+      tasks: [candidates(1, parseTiers(LADDER), {}, "main")],
     });
 
   it("an auto-reload-on read skips the pool even with a usable line and a grant", async () => {
@@ -900,6 +901,7 @@ describe("credit spend path", () => {
     const config: Config = {
       version: 1,
       agents: o.agents ?? { "claude@default": { consent: true, path: fakeBin("claude") } },
+      tiers: LADDER,
       credits: (o.credits ?? { [ID]: { ...POOL, keyCommand, ...o.pool } }) as Record<
         string,
         CreditPoolConfig

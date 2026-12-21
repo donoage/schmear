@@ -27,7 +27,16 @@ import {
 } from "../src/server.ts";
 import { writeOffered } from "../src/state.ts";
 import { appendTask } from "../src/tasks.ts";
-import type { AgentAdapter, AgentId, AgentReading, LaneKey, LaunchSpec, TaskResult } from "../src/types.ts";
+import { DEFAULT_TIERS, parseTiers } from "../src/tiers.ts";
+import type {
+  AgentAdapter,
+  AgentId,
+  AgentReading,
+  Entry,
+  LaneKey,
+  LaunchSpec,
+  TaskResult,
+} from "../src/types.ts";
 import { PACKAGE_VERSION } from "../src/util.ts";
 import { formatDate } from "../src/view.ts";
 import { type FakeAgentLog, type FakeAgentScript, fakeBin } from "./fake-agent.ts";
@@ -179,14 +188,16 @@ const claudeConfig = {
   agents: { "claude@default": { consent: true, path: fakeBin("claude") } },
 };
 
+const TIER_1 = parseTiers(DEFAULT_TIERS)[0]?.find((e) => e.key === "claude") as Entry;
+
 /** The handle a fake-agent run in `cwd` returns (the Claude tier-1 lane, the fake's first session). */
 const handle = (cwd: string, costUsd?: number): Promise<string> =>
   encodeSession({
     agent: "claude",
     account: "default",
     key: "claude",
-    model: "haiku",
-    effort: "medium",
+    model: TIER_1.model,
+    effort: TIER_1.effort,
     tier: 1,
     sessionId: "fake-session-1",
     cwd,
@@ -1114,7 +1125,7 @@ describe("createServer", () => {
           assert.notEqual(result.isError, true);
           assert.equal(
             firstTextContent(result),
-            `## Read README\nstatus: done\nprovider: claude\naccount: default\nlane: claude@default:haiku\nmodel: opus\neffort: high\nsession: ${await handle(dir, 0.0123)}\ncost: $0.0123\n\nPINEAPPLE`,
+            `## Read README\nstatus: done\nprovider: claude\naccount: default\nlane: claude@default:${TIER_1.model}\nmodel: opus\neffort: high\nsession: ${await handle(dir, 0.0123)}\ncost: $0.0123\n\nPINEAPPLE`,
           );
         });
       }),
@@ -1335,7 +1346,7 @@ describe("createServer", () => {
             const text = firstTextContent(await client.callTool(task(dir)));
             assert.equal(
               text,
-              `## Edit file\nstatus: done\nprovider: claude\naccount: default\nlane: claude@default:haiku\nsession: ${await handle(dir)}\n\nok`,
+              `## Edit file\nstatus: done\nprovider: claude\naccount: default\nlane: claude@default:${TIER_1.model}\nsession: ${await handle(dir)}\n\nok`,
             );
           },
           async () => ({ action: "decline" }),
@@ -1355,7 +1366,7 @@ describe("createServer", () => {
           const text = firstTextContent(await client.callTool(task(dir)));
           assert.equal(
             text,
-            `## Edit file\nstatus: done\nprovider: claude\naccount: default\nlane: claude@default:haiku\nsession: ${await handle(dir)}\n\nok`,
+            `## Edit file\nstatus: done\nprovider: claude\naccount: default\nlane: claude@default:${TIER_1.model}\nsession: ${await handle(dir)}\n\nok`,
           );
           assert.equal(elicit.mock.callCount(), 0);
         });
