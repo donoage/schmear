@@ -1,12 +1,12 @@
 # Builds the default tier list from AA Intelligence Index v5.1 per-effort scores (artificialanalysis.ai/models/<id>)
-# and Epoch ECI 90% intervals (epoch.ai/data/eci_scores.csv), both read 2026-12-18 (docs/research/model-tiers.md §3).
+# and Epoch ECI 90% intervals (epoch.ai/data/eci_scores.csv), updated 2026-12-20 with AA Coding Agent Index data (docs/research/model-tiers.md §3).
 import json
 E = ["minimal", "low", "medium", "high", "xhigh", "max"]
 CLAUDE = {"haiku": dict(low=17, medium=22, high=26, xhigh=31, max=34),
           "sonnet": dict(low=23, medium=28, high=38, xhigh=46, max=52),
           "opus": dict(low=32, medium=45, high=48, xhigh=54, max=55),
           "fable": dict(low=51, medium=54, high=58, xhigh=59, max=62)}
-ANCHOR = {1: ("haiku", "medium"), 2: ("sonnet", "medium"), 3: ("opus", "medium"), 4: ("opus", "high"), 5: ("fable", "medium")}
+ANCHOR = {1: ("haiku", "medium"), 2: ("sonnet", "medium"), 3: ("opus", "medium"), 4: ("opus", "high"), 5: ("fable", "high")}
 # Each anchor's ECI interval low, and each rated model's interval high. A model whose high is below the anchor's low is
 # significantly weaker on Epoch, so it fails that tier whatever its AA score. A model Epoch does not rate: AA only.
 ECI_LOW = {"haiku": 158.23, "sonnet": 163.55, "opus": 165.52, "fable": 169.33}
@@ -50,8 +50,13 @@ LANES = {
 }
 # opencode-go lists every model that clears a tier, not only the weakest (model-tiers.md §3).
 ALL = {"opencode-go"}
-# Owner ruling 2026-12-18: agy-gemini runs Neon at tiers 3-4 (rule: Helium high), as Neon codes better.
-OWNER = {("agy-gemini", 3): ("gemini-4-neon", "medium"), ("agy-gemini", 4): ("gemini-4-neon", "high")}
+# Owner ruling 2026-12-20: agy-gemini steps Helium medium/high/xhigh across tiers 1-3 and Neon high at tier 4,
+# based on AA Coding Agent Index effort scaling (tier 5 picks Neon xhigh by rule once anchored to Fable high).
+OWNER = {
+    ("agy-gemini", 2): ("gemini-helium", "high"),
+    ("agy-gemini", 3): ("gemini-helium", "xhigh"),
+    ("agy-gemini", 4): ("gemini-4-neon", "high"),
+}
 
 def lower_bound(eff):  # an unmeasured effort takes the nearest lower measured score
     out, last = {}, None

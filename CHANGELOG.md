@@ -2,6 +2,12 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions are 0.x until 1.0, and a minor version may break. Breaking means a change to the `delegate` or `usage` tool schemas, config `version: 1` and its keys, the lane keys in tier entries, or the CLI commands and flags.
 
+## [Unreleased]
+
+### Changed
+
+- Tier 5 is now anchored to Fable `high`: Claude runs `fable@high`, Codex `gpt-6.3-astra@high`, Antigravity Gemini `gemini-4-neon@xhigh` (replacing `gemini-4-carbon@high`), Cursor `gpt-6.3-astra@high`, and `gemini-credits` `gemini-4-neon@high`. Antigravity Gemini tiers 2–3 step `gemini-helium@high` and `gemini-helium@xhigh` (replacing `helium@medium` and `neon@medium`). A config with its own `tiers` keeps them.
+
 ## [0.11.4] - 2026-12-20
 
 ### Fixed

@@ -20,12 +20,12 @@ describe("DEFAULT_TIERS", () => {
     assert.equal(parsed.length, 5);
     assert.deepEqual(parsed[0][0], { key: "claude", model: "haiku", effort: "medium" });
     assert.deepEqual(parsed[4], [
-      { key: "claude", model: "fable", effort: "medium" },
-      { key: "codex", model: "gpt-6.3-astra", effort: "medium" },
-      { key: "agy-gemini", model: "gemini-4-carbon", effort: "high" },
-      { key: "cursor", model: "gemini-4-neon[context=300k,reasoning_effort=high]", effort: "high" },
-      { key: "claude-credits", model: "fable", effort: "medium" },
-      { key: "gemini-credits", model: "gemini-4-carbon", effort: "high" },
+      { key: "claude", model: "fable", effort: "high" },
+      { key: "codex", model: "gpt-6.3-astra", effort: "high" },
+      { key: "agy-gemini", model: "gemini-4-neon", effort: "xhigh" },
+      { key: "cursor", model: "gpt-6.3-astra[context=272k,reasoning=high,fast=false]", effort: "high" },
+      { key: "claude-credits", model: "fable", effort: "high" },
+      { key: "gemini-credits", model: "gemini-4-neon", effort: "high" },
     ]);
   });
 
@@ -42,7 +42,7 @@ describe("DEFAULT_TIERS", () => {
     }
   });
 
-  it("has one gemini-credits entry per tier, mirroring agy-gemini with medium raised to high", () => {
+  it("has one gemini-credits entry per tier at high effort (Helium at tiers 1-2, Neon at tiers 3-5)", () => {
     const gemini = parseTiers(DEFAULT_TIERS).map((t) => t.filter((e) => e.key === "gemini-credits"));
     assert.deepEqual(
       gemini.map((g) => g.map((e) => `${e.model}@${e.effort}`)),
@@ -51,7 +51,7 @@ describe("DEFAULT_TIERS", () => {
         ["gemini-helium@high"],
         ["gemini-4-neon@high"],
         ["gemini-4-neon@high"],
-        ["gemini-4-carbon@high"],
+        ["gemini-4-neon@high"],
       ],
     );
   });
@@ -174,6 +174,10 @@ describe("candidates", () => {
     assert.equal(candidates(1, defaultList, {}, "default").find((l) => l.key === "agy-3p")?.agent, "agy");
     assert.equal(
       candidates(3, defaultList, {}, "default").find((l) => l.key === "agy-gemini")?.id,
+      "agy-gemini@default:gemini-helium",
+    );
+    assert.equal(
+      candidates(4, defaultList, {}, "default").find((l) => l.key === "agy-gemini")?.id,
       "agy-gemini@default:gemini-4-neon",
     );
   });

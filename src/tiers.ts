@@ -32,7 +32,7 @@ export const DEFAULT_TIERS: string[][] = [
   [
     "claude:sonnet@medium",
     "codex:gpt-6.1-terra@medium",
-    "agy-gemini:gemini-helium@medium",
+    "agy-gemini:gemini-helium@high",
     "agy-3p:claude-sonnet-5-5@medium",
     "opencode-go:opencode-go/deepseek-v4.1-flash@high",
     "opencode-go:opencode-go/minimax-m4@medium",
@@ -43,7 +43,7 @@ export const DEFAULT_TIERS: string[][] = [
   [
     "claude:opus@medium",
     "codex:gpt-6.1-terra@max",
-    "agy-gemini:gemini-4-neon@medium",
+    "agy-gemini:gemini-helium@xhigh",
     "agy-3p:claude-opus-5-5@medium",
     "cursor:claude-opus-5-5[context=300k,effort=medium,fast=false]@medium",
     "claude-credits:opus@medium",
@@ -59,12 +59,12 @@ export const DEFAULT_TIERS: string[][] = [
     "gemini-credits:gemini-4-neon@high",
   ],
   [
-    "claude:fable@medium",
-    "codex:gpt-6.3-astra@medium",
-    "agy-gemini:gemini-4-carbon@high",
-    "cursor:gemini-4-neon[context=300k,reasoning_effort=high]@high",
-    "claude-credits:fable@medium",
-    "gemini-credits:gemini-4-carbon@high",
+    "claude:fable@high",
+    "codex:gpt-6.3-astra@high",
+    "agy-gemini:gemini-4-neon@xhigh",
+    "cursor:gpt-6.3-astra[context=272k,reasoning=high,fast=false]@high",
+    "claude-credits:fable@high",
+    "gemini-credits:gemini-4-neon@high",
   ],
 ];
 

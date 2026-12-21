@@ -628,7 +628,7 @@ describe("createServer", () => {
           "next: tier 2 → codex@default:gpt-6.1-terra (medium)",
           "next: tier 3 → codex@default:gpt-6.1-terra (max)",
           "next: tier 4 → codex@default:gpt-6.2-sol (medium)",
-          "next: tier 5 → codex@default:gpt-6.3-astra (medium)",
+          "next: tier 5 → codex@default:gpt-6.3-astra (high)",
         ].join("\n");
         await withClientServer(adapters, async (client) => {
           const result = await client.callTool({ name: "usage", arguments: {} });

@@ -7,7 +7,7 @@ Reference for [schmear](../README.md). Safety and vendor terms are in [safety.md
 - **Driver**: the agent you type into. **Worker**: the CLI that runs a delegated task.
 - **Pool**: one quota that can run out, with one or more windows, such as Claude's 5-hour and weekly limits. Antigravity has two: `agy-gemini` (Gemini models) and `agy-3p` (its Claude and GPT models).
 - **Lane**: one model on one subscription, such as `grok@default:grok-4.7` (`<agent>@<nickname>:<model>`). Its key (`claude`, `codex`, `grok`, `agy-gemini`, `agy-3p`, `claude-credits`, `gemini-credits`) names the route; several lanes can draw on one pool.
-- **Tier**: the weakest model class a task may use, from 1 (Haiku-class) to 4 (Fable-class) by default. A task may run higher, never lower.
+- **Tier**: the weakest model class a task may use, from 1 (Haiku-class) to 5 (Fable-class) by default. A task may run higher, never lower.
 - **Pace**: per window, the share of quota left above the floor or reserve, divided by the share of time left until reset. Above 1, quota would go unused at an even rate. The highest pace goes first.
 
 ## How it works
@@ -47,7 +47,7 @@ next: tier 1 → grok@default:grok-4.7 (medium)
 next: tier 2 → claude@default:sonnet (medium)
 next: tier 3 → claude@default:opus (medium)
 next: tier 4 → claude@default:opus (high)
-next: tier 5 → claude@default:fable (medium)
+next: tier 5 → claude@default:fable (high)
 ```
 
 ## Install
@@ -84,7 +84,7 @@ Tested against `claude` 2.1.353, `codex` 0.179.0, `grok` 1.0.116, `agy` 1.6.1, `
 
 ## Routing
 
-- **Tiers are a floor.** Tiers are an ordered list, weakest first. The default has four, referenced to Anthropic's Haiku, Sonnet, Opus and Fable at medium effort; each tier names the `lane:model@effort` entries that qualify, and the ratings and sources are in [`research/model-tiers.md`](research/model-tiers.md) §3; the list is [below](#tier-configuration). `tier` is 1 to the list's length. A task may run on a stronger tier, never a weaker one. There is no `effort` parameter: more thinking is a higher tier, unless the task pins `model@effort`. Models an account does not offer are dropped.
+- **Tiers are a floor.** Tiers are an ordered list, weakest first. The default has five, referenced to Anthropic's Haiku, Sonnet, Opus, Opus at `high` and Fable at `high` (each at `medium` unless named); each tier names the `lane:model@effort` entries that qualify, and the ratings and sources are in [`research/model-tiers.md`](research/model-tiers.md) §3; the list is [below](#tier-configuration). `tier` is 1 to the list's length. A task may run on a stronger tier, never a weaker one. There is no `effort` parameter: more thinking is a higher tier, unless the task pins `model@effort`. Models an account does not offer are dropped.
 - **Pace.** Each usage window gives `(remaining - threshold) x periodHours / hoursUntilReset`, so the pool with the most unused quota per hour left leads. The pool's pace is the minimum over its period windows (weekly, 30-day).
 - **Floor.** A pool at or below 2% remaining in any window, including a 5-hour one, counts as out. A pool that cannot be read is skipped.
 - **Reserve.** The session holder, your driver's own subscription, holds back 5% of every period window by default, waived in the last 2 hours before reset; set it per agent with `reserve` (the 2% floor still holds). The driver is identified from the MCP handshake. The holder is the login your agent's CLI is signed in to (`@default`), or the labeled profile on that same email when you have one.
@@ -95,7 +95,7 @@ Tested against `claude` 2.1.353, `codex` 0.179.0, `grok` 1.0.116, `agy` 1.6.1, `
 
 ## Tier configuration
 
-`tiers` in `~/.config/schmear/config.json` replaces the default list whole. Each entry is `"<lane key>:<model>@<effort>"`, with a lane key from `claude`, `codex`, `grok`, `agy-gemini`, `agy-3p`, `claude-credits`, `gemini-credits` and the provider's own model and effort values. A bad entry is an error naming the tier and entry, and schmear does not start on it. Each credit pool spends only through entries of its own key: `claude-credits:` for Claude Console pools, `gemini-credits:` for Google pools. Antigravity's key mode offers only `low` and `high` effort, so each default `gemini-credits:` entry copies its tier's `agy-gemini:` entry at `high`. Key mode in agy 1.6.0 does not offer Gemini Helium, so its `gemini-credits:` entries are skipped until it does.
+`tiers` in `~/.config/schmear/config.json` replaces the default list whole. Each entry is `"<lane key>:<model>@<effort>"`, with a lane key from `claude`, `codex`, `grok`, `agy-gemini`, `agy-3p`, `claude-credits`, `gemini-credits` and the provider's own model and effort values. A bad entry is an error naming the tier and entry, and schmear does not start on it. Each credit pool spends only through entries of its own key: `claude-credits:` for Claude Console pools, `gemini-credits:` for Google pools. Antigravity's key mode offers only `low` and `high` effort and does not offer Gemini Helium in agy 1.6.0, so default `gemini-credits:` entries run at `high` (Helium at tiers 1–2, skipped until key mode offers it, and Neon at tiers 3–5).
 
 Edit the list from a script or app: `schmear tiers --json` (or `schmear tiers` when piped) prints the effective list, the defaults, the lane keys, the models each lane's account offers and `maxTasks` as JSON; `schmear tiers` in a terminal shows one row per tier; `schmear tiers set` replaces the list with the JSON array of arrays on stdin (an invalid list prints the error and changes nothing); `schmear tiers reset` restores the default. Routing uses a change at once; a host shows a new tier count after it restarts schmear.
 
@@ -123,7 +123,7 @@ Edit the list from a script or app: `schmear tiers --json` (or `schmear tiers` w
   [
     "claude:sonnet@medium",
     "codex:gpt-6.1-terra@medium",
-    "agy-gemini:gemini-helium@medium",
+    "agy-gemini:gemini-helium@high",
     "agy-3p:claude-sonnet-5-5@medium",
     "opencode-go:opencode-go/deepseek-v4.1-flash@high",
     "opencode-go:opencode-go/minimax-m4@medium",
@@ -134,7 +134,7 @@ Edit the list from a script or app: `schmear tiers --json` (or `schmear tiers` w
   [
     "claude:opus@medium",
     "codex:gpt-6.1-terra@max",
-    "agy-gemini:gemini-4-neon@medium",
+    "agy-gemini:gemini-helium@xhigh",
     "agy-3p:claude-opus-5-5@medium",
     "cursor:claude-opus-5-5[context=300k,effort=medium,fast=false]@medium",
     "claude-credits:opus@medium",
@@ -150,12 +150,12 @@ Edit the list from a script or app: `schmear tiers --json` (or `schmear tiers` w
     "gemini-credits:gemini-4-neon@high"
   ],
   [
-    "claude:fable@medium",
-    "codex:gpt-6.3-astra@medium",
-    "agy-gemini:gemini-4-carbon@high",
-    "cursor:gemini-4-neon[context=300k,reasoning_effort=high]@high",
-    "claude-credits:fable@medium",
-    "gemini-credits:gemini-4-carbon@high"
+    "claude:fable@high",
+    "codex:gpt-6.3-astra@high",
+    "agy-gemini:gemini-4-neon@xhigh",
+    "cursor:gpt-6.3-astra[context=272k,reasoning=high,fast=false]@high",
+    "claude-credits:fable@high",
+    "gemini-credits:gemini-4-neon@high"
   ]
 ]
 ```

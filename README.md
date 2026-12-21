@@ -195,15 +195,15 @@ Usage readings are cached for up to 5 minutes. The full rules are in the [guide]
 
 ### Default tiers
 
-A task's tier is the weakest model class it may run on. The five tiers are anchored to Claude: Haiku, Sonnet, Opus, Opus at `high` effort, and Fable, each at `medium` unless named. Another provider's model qualifies when it scores at least that anchor on the [Artificial Analysis Intelligence Index](https://artificialanalysis.ai/) (v5.1) and, where [Epoch AI's Capabilities Index](https://epoch.ai/data/eci_scores.csv) rates it, is not significantly below it there (both read 2026-12-18). Each pool gets the weakest model and effort that clears the bar, by one rule. The one exception, by owner ruling: Antigravity Gemini runs Neon at tiers 3 and 4, since it codes better than Helium and costs far less than Carbon.
+A task's tier is the weakest model class it may run on. The five tiers are anchored to Claude: Haiku, Sonnet, Opus, Opus at `high` effort, and Fable at `high` effort, each at `medium` unless named. Another provider's model qualifies when it scores at least that anchor on the [Artificial Analysis Intelligence Index](https://artificialanalysis.ai/) (v5.1) and, where [Epoch AI's Capabilities Index](https://epoch.ai/data/eci_scores.csv) rates it, is not significantly below it there (checked 2026-12-20 against the Coding Agent Index). Each pool gets the weakest model and effort that clears the bar, by one rule. The one exception, by owner ruling: Antigravity Gemini steps Helium (`high`, `xhigh`) across tiers 2–3 and runs Neon `high` at tier 4, based on AA's Coding Agent Index effort scaling.
 
 | Tier | Claude | Codex | Grok | Antigravity: Gemini | Antigravity: Claude | OpenCode Go | Cursor |
 |---|---|---|---|---|---|---|---|
 | 1 | Haiku | GPT-6 Luna @max | Grok 4.7 | Gemini Helium | Sonnet 5.5 | DeepSeek V4.1 Flash @high, Kimi K3.1 Pro @max, GLM-5.4 @high, MiniMax M4, Haiku 5.5, GPT-6 Luna @max, Grok 4.7 | Haiku 5.5 @high |
-| 2 | Sonnet | GPT-6.1 Terra | — | Gemini Helium | Sonnet 5.5 | DeepSeek V4.1 Flash @high, MiniMax M4 | GPT-6.1 Terra |
-| 3 | Opus | GPT-6.1 Terra @max | — | Gemini 4 Neon | Opus 5.5 | — | Opus 5.5 |
+| 2 | Sonnet | GPT-6.1 Terra | — | Gemini Helium @high | Sonnet 5.5 | DeepSeek V4.1 Flash @high, MiniMax M4 | GPT-6.1 Terra |
+| 3 | Opus | GPT-6.1 Terra @max | — | Gemini Helium @xhigh | Opus 5.5 | — | Opus 5.5 |
 | 4 | Opus @high | GPT-6.2 Sol | — | Gemini 4 Neon @high | Opus 5.5 @high | — | Gemini Helium @high |
-| 5 | Fable | GPT-6.3 Astra | — | Gemini 4 Carbon @high | — | — | Gemini 4 Neon @high |
+| 5 | Fable @high | GPT-6.3 Astra @high | — | Gemini 4 Neon @xhigh | — | — | GPT-6.3 Astra @high |
 
 Entries without an effort run at `medium`. OpenCode Go lists every model that qualifies, those with the largest Go monthly limit first, since they use the least of its shared allowance. Cursor offers one effort per model. Some entries clear their bar narrowly: GPT-6.2 Sol and GPT-6.3 Astra tie their anchors, and Helium, MiniMax M4 and DeepSeek V4.1 Flash are not rated by Epoch yet. Scores and the reasoning behind each entry are in [docs/research/model-tiers.md](docs/research/model-tiers.md#3-tier-list). To change the list, or the reserve your driver keeps, see [Tier configuration](docs/guide.md#tier-configuration).
 
