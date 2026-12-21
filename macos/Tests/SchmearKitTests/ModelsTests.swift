@@ -113,6 +113,16 @@ func fixture(_ name: String) throws -> Data {
         #expect(accounts[2].credits[0].skipped == "Console session side expired.")
     }
 
+    @Test func driverAccountIsMarkedAndOwnsItsCreditsByLogin() throws {
+        var s = try Snapshot.decode(fixture("snapshot-credits"))
+        s.readings[0].id = "claude@work"
+        s.readings[0].driver = true
+        s.readings[1].owner = "claude@work"
+        let accounts = s.accounts
+        #expect(accounts[0].title == "claude@work · driver")
+        #expect(accounts[0].credits.map(\.id) == ["claude-credits@default"])
+    }
+
     @Test func skippedCreditReadingCountsLikeAnySkipped() throws {
         let s = try Snapshot.decode(fixture("snapshot-credits"))
         #expect(!Snapshot.needsAttention(installed: true, snapshot: s))

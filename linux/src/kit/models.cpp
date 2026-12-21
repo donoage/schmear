@@ -148,6 +148,8 @@ Snapshot::Reading reading(const QJsonObject &o)
     r.id = string(o, "id");
     r.skipped = optionalString(o, "skipped");
     r.login = optionalString(o, "login");
+    r.owner = optionalString(o, "owner");
+    r.driver = o.value(QStringLiteral("driver")).toBool();
     r.warnings = strings(o, "warnings");
     r.pools = objects(o, "pools", pool);
     return r;

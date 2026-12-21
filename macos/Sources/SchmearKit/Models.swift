@@ -96,6 +96,10 @@ public struct Snapshot: Codable, Sendable, Equatable {
         public var source: String?
         /// The login a credit reading's pools run under.
         public var login: String?
+        /// The account that owns a credit reading, when its login is known; else its pool's name says.
+        public var owner: String?
+        /// True on the named account the agent's own CLI is signed in to.
+        public var driver: Bool?
         public var fetchedAt: Double?
         public var warnings: [String]
         public var pools: [Pool]
@@ -183,10 +187,12 @@ public struct Snapshot: Codable, Sendable, Equatable {
     /// The readings as the popover lists them: each credit reading nested under its owner's reading when present, else after all of them as `<n> · API credits only · runs under <login>`.
     public var accounts: [Account] {
         let owners = readings.map { Snapshot.creditOwner($0.id) }
-        var accounts = zip(readings, owners).filter { $1 == nil }.map { Account(title: $0.0.id, reading: $0.0, credits: []) }
+        var accounts = zip(readings, owners).filter { $1 == nil }.map { reading, _ in
+            Account(title: reading.driver == true ? "\(reading.id) · driver" : reading.id, reading: reading, credits: [])
+        }
         for (credit, owner) in zip(readings, owners) {
             guard let owner else { continue }
-            if let i = accounts.firstIndex(where: { $0.reading?.id == owner.account }) {
+            if let i = accounts.firstIndex(where: { $0.reading?.id == credit.owner ?? owner.account }) {
                 accounts[i].credits.append(credit)
             } else {
                 let login = credit.login.map { " · runs under \($0)" } ?? ""

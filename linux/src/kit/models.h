@@ -15,8 +15,9 @@ struct Snapshot {
     struct Usd { double left = 0; double granted = 0; std::optional<double> expiring, grant, purchased, spentMonth; };
     // name (the Console org, or the Google billing account) and usd: set on a credit pool only.
     struct Pool { QString id; QStringList models; std::optional<QString> name; QList<Window> windows; std::optional<Usd> usd; std::optional<double> pace; std::optional<QString> status; };
-    // login: the agent login a credit reading runs under.
-    struct Reading { QString id; std::optional<QString> skipped; std::optional<QString> login; QStringList warnings; QList<Pool> pools; };
+    // login: the agent login a credit reading runs under; owner: the account that owns it, when its login is known.
+    // driver: the named account the agent's own CLI is signed in to.
+    struct Reading { QString id; std::optional<QString> skipped; std::optional<QString> login; std::optional<QString> owner; bool driver = false; QStringList warnings; QList<Pool> pools; };
     struct Next { int tier = 0; std::optional<QString> lane; std::optional<QString> effort; };
     struct Notice { QString id; QString title; QString body; };
     struct Task { QString description; int tier = 0; QString cwd; std::optional<QString> lane; QString status; std::optional<double> costUsd; double startedAt = 0; std::optional<double> endedAt; };

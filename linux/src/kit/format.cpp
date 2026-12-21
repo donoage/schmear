@@ -244,13 +244,13 @@ QList<Account> accounts(const Snapshot &s)
     QList<Account> out;
     for (const auto &r : s.readings)
         if (!creditOwner(r.id))
-            out << Account{r.id, r, {}};
+            out << Account{r.driver ? r.id + QStringLiteral(" · driver") : r.id, r, {}};
     for (const auto &r : s.readings) {
         const auto owner = creditOwner(r.id);
         if (!owner)
             continue;
         const auto it = std::find_if(out.begin(), out.end(),
-                                     [&](const Account &a) { return a.reading && a.reading->id == owner->first; });
+                                     [&](const Account &a) { return a.reading && a.reading->id == r.owner.value_or(owner->first); });
         if (it != out.end())
             it->credits << r;
         else

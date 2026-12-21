@@ -247,6 +247,17 @@ private slots:
         QCOMPARE(accounts[2].credits[0].skipped, std::optional<QString>("Console session side expired."));
     }
 
+    void driverAccountIsMarkedAndOwnsItsCreditsByLogin()
+    {
+        auto s = fixture("snapshot-credits");
+        s.readings[0].id = QStringLiteral("claude@work");
+        s.readings[0].driver = true;
+        s.readings[1].owner = QStringLiteral("claude@work");
+        const auto accounts = Format::accounts(s);
+        QCOMPARE(accounts[0].title, QStringLiteral("claude@work · driver"));
+        QCOMPARE(accounts[0].credits.size(), 1);
+    }
+
     void cliVersionMinimum()
     {
         const auto v = [](const char *s) { return std::optional<QString>(QString::fromLatin1(s)); };
