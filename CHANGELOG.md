@@ -2,6 +2,19 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions are 0.x until 1.0, and a minor version may break. Breaking means a change to the `delegate` or `usage` tool schemas, config `version: 1` and its keys, the lane keys in tier entries, or the CLI commands and flags.
 
+## [Unreleased]
+
+## [0.11.6] - 2026-12-21
+
+### Changed
+
+- Default tiers replace Opus 5.5 and Sonnet 5.5 with Opus 5.6 and Sonnet 5.6: `agy-3p` uses `claude-sonnet-5-6` (tiers 1–2) and `claude-opus-5-6` (tiers 3–4; skipped as not offered until Antigravity adds them), Cursor tier 3 uses `claude-opus-5-6[context=300k,reasoning_effort=high,fast=false]@high`, and Claude tiers 1–5 (`claude` and `claude-credits`) are `sonnet@medium`, `opus@medium`, `opus@high`, `opus@xhigh` and `opus@max`, so Haiku and Fable run only when pinned. Other providers stay on the 2026-12-20 bars until Epoch ECI and AA's Coding Agent Index rate 5.6. A config with its own `tiers` keeps them.
+- A CLI login that is also a nicknamed account is shown once, under its nickname and marked `driver`, in `schmear usage`, its JSON (`driver: true`; no `@default` reading) and `schmear init`, instead of as a second, skipped `default` entry. The menu bar and tray apps show the same tag, and nest a credit pool under the account that owns its login.
+
+### Fixed
+
+- `schmear init` and `schmear credits` no longer offer API credits to an account whose pool has another name: they matched pools to accounts by name only, not by login email.
+
 ## [0.11.5] - 2026-12-20
 
 ### Changed
