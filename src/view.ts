@@ -62,6 +62,8 @@ export interface QuotaAccount {
   /** The login's account email, printed dim between the alias and the plan. */
   email?: string;
   plan?: string;
+  /** The login the agent's own CLI is signed in to, when it is a labeled account. */
+  driver?: true;
   /** Monthly API credits included with the plan, in USD. */
   planCreditsUsd?: number;
   /** True when the plan includes API credits and the account owns no credit pool: the row names `schmear credits <account>`. */
@@ -88,6 +90,7 @@ export interface QuotaReading {
   error?: string;
   email?: string;
   plan?: string;
+  driver?: true;
   warnings: string[];
   pools: Array<{
     id: string;
@@ -127,6 +130,7 @@ export function quotaAccount(account: string, reading: QuotaReading, credits: Qu
     account,
     ...(reading.email !== undefined ? { email: reading.email } : {}),
     ...(reading.plan !== undefined ? { plan: reading.plan } : {}),
+    ...(reading.driver ? { driver: true } : {}),
     ...(reading.error !== undefined ? { error: reading.error } : {}),
     warnings,
     pools,
@@ -300,6 +304,7 @@ export function renderQuotas(rows: QuotaRows, opts: { color: boolean; width: num
           ? [hasPlan ? (acct.email ?? "").padEnd(emailWidth) : (acct.email as string)]
           : []),
         ...(hasPlan ? [acct.plan as string] : []),
+        ...(acct.driver ? ["driver"] : []),
       ];
       const acctName = tail.length > 0 ? acct.account.padEnd(acctWidth) : acct.account;
       const leftPlain = `● ${acctName}${tail.map((t) => `  ${t}`).join("")}`;
@@ -396,6 +401,7 @@ function snapshotQuotas(s: Snapshot): QuotaRows {
     ...(r.skipped !== undefined ? { error: r.skipped } : {}),
     ...(r.email !== undefined ? { email: r.email } : {}),
     ...(r.plan !== undefined ? { plan: r.plan } : {}),
+    ...(r.driver ? { driver: true } : {}),
     ...(r.login !== undefined ? { login: r.login } : {}),
     ...(r.owner !== undefined ? { owner: r.owner } : {}),
     warnings: r.warnings,

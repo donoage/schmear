@@ -772,6 +772,22 @@ describe("createServer", () => {
         "claude@default:opus@high (tier 1)",
         "claude@default:fable@medium (tier 2)",
       ]);
+
+      const twin = makeFakeAdapter(
+        () => ({ reply: "ok" }),
+        "claude",
+        async () => ({ agent: "claude", fetchedAt: 0, pools: [], warnings: [], email: "me@example.com" }),
+      );
+      const entry = claudeConfig.agents["claude@default"];
+      const agents = { "claude@default": entry, "claude@work": { ...entry, home: "/logins/claude-work" } };
+      await withConfig({ ...config, agents }, async () => {
+        const folded = await snapshot({ claude: twin }, "claude", 0);
+        assert.deepEqual(
+          folded.readings.map((r) => [r.id, r.driver, r.skipped]),
+          [["claude@work", true, undefined]],
+        );
+        assert.equal(folded.holder, "claude@work");
+      });
       assert.deepEqual(s.tasks, [
         {
           id: "t",

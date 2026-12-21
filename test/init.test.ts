@@ -2794,6 +2794,68 @@ describe("init", () => {
       });
     });
 
+    it("shows a default login with a nickname once, as the driver, and offers its credits once", async () => {
+      await keepConfig(async () => {
+        try {
+          const base = claudeWith(mine, undefined, "Max 5x");
+          const twin = {
+            ...base,
+            claude: {
+              ...base.claude,
+              readUsage: async (bin: string, env?: Record<string, string>) => ({
+                ...(await base.claude.readUsage(bin, env)),
+                email: mine,
+              }),
+            },
+          };
+          rmSync(join(stateDir(), "usage"), { recursive: true, force: true });
+          const first = await menuInit(["claude", "continue", "done"], twin);
+          assert.match(first.out, /● work\s+me@x\.com\s+Max 5x\s+driver/);
+          assert.doesNotMatch(first.out, /● default\s+me@x\.com/);
+          assert.match(first.out, /Claude · work {2}\$100 \/ month/);
+          assert.doesNotMatch(first.out, /Claude · default/);
+
+          // A pool added while the login was only `@default` is this account's: nothing to offer.
+          const config = json(configJson);
+          const pool = { org: ORG_MEMBER, keyCommand: ["/usr/bin/true"], overageOff: true };
+          writeFileSync(
+            configJson,
+            JSON.stringify({ ...config, credits: { "claude-credits@default": { ...pool, email: mine } } }),
+          );
+          let listed: string[] = [];
+          const second = await scripted([], (io) =>
+            init(
+              { yes: false, cliPath },
+              {
+                ...io,
+                run: undefined,
+                select: async (_message, _options, initial) => initial,
+                choose: async (_message, options) => {
+                  listed = options.map((o) => o.label).filter((l) => l.startsWith("claude"));
+                  return [];
+                },
+              },
+              twin,
+              countInstall,
+            ),
+          ).catch((err: unknown) => err);
+          assert.deepEqual(listed, ["claude@work  me@x.com · Max 5x · driver"]);
+          assert.match(String(second), /No subscription is turned on/);
+          const { agents } = json(configJson);
+          assert.deepEqual([agents["claude@default"].consent, agents["claude@work"].consent], [false, false]);
+
+          writeFileSync(
+            configJson,
+            JSON.stringify({ ...config, credits: { "claude-credits@default": { ...pool, email: mine } } }),
+          );
+          const third = await menuInit(["done"], twin);
+          assert.doesNotMatch(third.out, /Claude · (work|default) {2}\$/);
+        } finally {
+          clearCredits();
+        }
+      });
+    });
+
     it("refuses the same login as a labeled profile and removes the home", async () => {
       await keepConfig(async () => {
         const { out } = await menuInit(

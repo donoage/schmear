@@ -1209,6 +1209,13 @@ describe("sameLogins", () => {
         ["claude@work", undefined],
       ],
     );
+    assert.deepEqual(
+      marked.map(([, r]) => [r.routesAs, r.driver]),
+      [
+        ["claude@work", undefined],
+        [undefined, true],
+      ],
+    );
   });
   it("marks the later of two labeled instances on one login", () => {
     const marked = sameLogins([

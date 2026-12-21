@@ -95,6 +95,8 @@ export interface UsageReading {
   plan?: string; // the login's plan as its provider names it ("Max 5x", "Plus"), when the adapter knows it
   login?: string; // a credit pool's: the instance it runs under (`creditLogin`)
   owner?: string; // a credit pool's: that instance when its login email is the pool's owner email
+  routesAs?: string; // `@default` only: the labeled instance on its login, which stands for it everywhere it is shown
+  driver?: true; // that labeled instance: the login the agent's own CLI is signed in to
 }
 
 /** An adapter's reading: `read` (delegate.ts) sets the account and suffixes pool ids with it. */

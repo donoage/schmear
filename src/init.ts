@@ -43,6 +43,7 @@ import { configPath, dataDir, dropUsage, readConfig, stateDir, USAGE_SHOW_MS, wr
 import {
   type AgentAdapter,
   type AgentId,
+  agentOf,
   type Config,
   type CreditKey,
   type CreditPoolConfig,
@@ -258,9 +259,26 @@ export async function init(
   const offeredAccounts = (Object.keys(adapters) as AgentId[]).flatMap((agent) =>
     workers.includes(agent) ? accounts.filter((a) => a.agent === agent) : [],
   );
+  // A default login that is also a labeled account is listed, ticked and unticked as that account.
+  const twins = new Map(
+    workers.flatMap((agent) => {
+      const twin = driverTwin(
+        agent,
+        offeredAccounts.map((a) => a.id),
+        emails,
+      );
+      return twin === undefined ? [] : [[defaultId(agent), twin] as const];
+    }),
+  );
+  const drivers = new Set(twins.values());
   const options = [
-    ...workers.map((id) => ({ value: defaultId(id), label: subscriptionLabel(defaultId(id), foundOf(id)) })),
-    ...offeredAccounts.map((a) => ({ value: a.id, label: subscriptionLabel(a.id, accountFound.get(a.id)) })),
+    ...workers
+      .filter((id) => !twins.has(defaultId(id)))
+      .map((id) => ({ value: defaultId(id), label: subscriptionLabel(defaultId(id), foundOf(id)) })),
+    ...offeredAccounts.map((a) => ({
+      value: a.id,
+      label: `${subscriptionLabel(a.id, accountFound.get(a.id))}${drivers.has(a.id) ? " · driver" : ""}`,
+    })),
   ];
   // A stored `"consent": false` stays unticked; `--yes` takes the ticked set without asking.
   // Antigravity is opt-in (docs/safety.md): ticked only when already consented.
@@ -269,9 +287,15 @@ export async function init(
   const reconnect = opts.yes && Object.keys(prior.agents).length > 0;
   const ticked = options
     .map((o) => o.value)
-    .filter((id) =>
-      isAgy(id) || reconnect ? prior.agents[id]?.consent === true : prior.agents[id]?.consent !== false,
-    );
+    .filter((id) => {
+      const stored = [
+        id,
+        ...(drivers.has(id) ? [defaultId((parseInstance(id) as { agent: AgentId }).agent)] : []),
+      ]
+        .map((i) => prior.agents[i]?.consent)
+        .filter((c) => c !== undefined);
+      return stored.length > 0 ? stored.includes(true) : !isAgy(id) && !reconnect;
+    });
   io.log(
     "info",
     "schmear reads each ticked subscription's usage through its CLI and, only when that read fails or comes back incomplete, with the CLI's stored login token; nothing leaves your machine except to that vendor (docs/safety.md).",
@@ -313,7 +337,7 @@ export async function init(
               defaultId(id),
               {
                 ...prior.agents[defaultId(id)],
-                consent: chosen.includes(defaultId(id)),
+                consent: chosen.includes(twins.get(defaultId(id)) ?? defaultId(id)),
                 path: hosts.get(id) as string,
               },
             ],
@@ -584,13 +608,13 @@ export async function init(
   }
   if (!opts.yes) {
     // Each account is separate: only its own pool hides its row.
-    const claudeRows = consentedAccounts(config, plans, "claude").flatMap(({ account, plan }) => {
+    const claudeRows = consentedAccounts(config, plans, "claude", emails).flatMap(({ account, plan }) => {
       const usd = planCredits(plan);
-      return usd === undefined || keyId("claude-credits", account) in (config.credits ?? {})
+      return usd === undefined || ownedPool(config.credits, "claude-credits", account, emails) !== undefined
         ? []
         : [`Claude · ${account}  $${usd} / month`];
     });
-    const chatgptRows = consentedAccounts(config, plans, "codex").flatMap(({ account, plan }) => {
+    const chatgptRows = consentedAccounts(config, plans, "codex", emails).flatMap(({ account, plan }) => {
       if (plan === "Pro" || plan === "Pro Lite" || plan === "Pro Max")
         return [`ChatGPT Pro · ${account}  $100, $200 or $500 / month by Pro tier`];
       if (plan === "Business" || plan === "Team") {
@@ -598,8 +622,8 @@ export async function init(
       }
       return [];
     });
-    const googleRows = consentedAccounts(config, plans, "agy").flatMap(({ account }) =>
-      keyId("gemini-credits", account) in (config.credits ?? {})
+    const googleRows = consentedAccounts(config, plans, "agy", emails).flatMap(({ account }) =>
+      ownedPool(config.credits, "gemini-credits", account, emails) !== undefined
         ? []
         : [
             `Google AI · agy@${account}  Pro $10, Ultra 5x $40, Ultra 20x $100 / month in Google Cloud credits`,
@@ -770,7 +794,9 @@ export async function quotaRows(
   for (const agent of Object.keys(adapters) as AgentId[]) {
     const ids = Object.keys(config.agents).filter((id) => parseInstance(id)?.agent === agent);
     const isDefault = (id: string) => id === instanceId(agent, DEFAULT_ACCOUNT);
-    const ordered = [...ids.filter(isDefault), ...ids.filter((id) => !isDefault(id))];
+    const ordered = [...ids.filter(isDefault), ...ids.filter((id) => !isDefault(id))].filter(
+      (id) => readings.get(id)?.routesAs === undefined,
+    );
     const accounts: QuotaAccount[] = ordered.map((id) => {
       const account = parseInstance(id)?.account ?? id;
       const reading = readings.get(id);
@@ -955,16 +981,49 @@ const PLAN_CREDITS_USD: Record<string, number> = { "Max 5x": 100, "Max 20x": 200
 const planCredits = (plan?: string): number | undefined =>
   plan !== undefined && Object.hasOwn(PLAN_CREDITS_USD, plan) ? PLAN_CREDITS_USD[plan] : undefined;
 
-/** Consented accounts of `agent` with their detected plan, the default account first. */
-const consentedAccounts = (config: Config, plans: ReadonlyMap<string, string>, agent: AgentId) =>
-  Object.entries(config.agents)
-    .flatMap(([id, e]) => {
-      const instance = parseInstance(id);
-      return instance?.agent === agent && e.consent
-        ? [{ account: instance.account, plan: plans.get(id) }]
-        : [];
-    })
+/** The labeled instance among `ids` on the same login as `agent`'s `@default`, which it stands for. */
+function driverTwin(agent: AgentId, ids: string[], emails: ReadonlyMap<string, string>): string | undefined {
+  const ambient = instanceId(agent, DEFAULT_ACCOUNT);
+  const email = emails.get(ambient);
+  if (email === undefined) return undefined;
+  return ids.find((id) => id !== ambient && parseInstance(id)?.agent === agent && emails.get(id) === email);
+}
+
+/** The `key` pool that `account` owns: the one of its name, one recorded with its login email, or one added while its login was only `@default`. */
+function ownedPool(
+  credits: Config["credits"],
+  key: CreditKey,
+  account: string,
+  emails: ReadonlyMap<string, string>,
+): string | undefined {
+  const named = keyId(key, account);
+  if (credits === undefined || named in credits) return credits && named;
+  const agent = agentOf(key);
+  const email = emails.get(instanceId(agent, account));
+  if (email === undefined) return undefined;
+  const ambient = emails.get(instanceId(agent, DEFAULT_ACCOUNT)) === email;
+  return Object.entries(credits).find(([id, pool]) => {
+    if (parseCreditPool(id)?.key !== key || !isRecord(pool)) return false;
+    return pool.email === undefined ? ambient && id === keyId(key, DEFAULT_ACCOUNT) : pool.email === email;
+  })?.[0];
+}
+
+/** Consented accounts of `agent` with their detected plan, the default account first unless a labeled one in `emails` stands for it. */
+function consentedAccounts(
+  config: Config,
+  plans: ReadonlyMap<string, string>,
+  agent: AgentId,
+  emails: ReadonlyMap<string, string> = new Map(),
+) {
+  const ids = Object.keys(config.agents).filter(
+    (id) => parseInstance(id)?.agent === agent && config.agents[id]?.consent,
+  );
+  const twin = driverTwin(agent, ids, emails);
+  return ids
+    .map((id) => ({ account: parseInstance(id)?.account as string, plan: plans.get(id) }))
+    .filter((a) => twin === undefined || a.account !== DEFAULT_ACCOUNT)
     .sort((a, b) => (a.account === DEFAULT_ACCOUNT ? -1 : b.account === DEFAULT_ACCOUNT ? 1 : 0));
+}
 
 /**
  * §13: keeps each Claude pool's owner `email` and `grantUsd` in step with the detected logins. A pool without `email`
@@ -1673,9 +1732,14 @@ async function runCreditsWizard(
     claudes.flatMap(({ account, email }) => (email ? [[instanceId("claude", account), email] as const] : [])),
   );
   const ctx = { fetchFn, sys, emails };
+  const twin = driverTwin(
+    "claude",
+    claudes.map(({ account }) => instanceId("claude", account)),
+    emails,
+  );
   const agys = consentedAccounts(prior, new Map(), "agy");
   const pooled = async (key: CreditKey, account: string) =>
-    keyId(key, account) in ((await readConfig()).credits ?? {});
+    ownedPool((await readConfig()).credits, key, account, emails);
 
   if (target?.agent === "agy") {
     if (agys.length === 0) {
@@ -1685,8 +1749,8 @@ async function runCreditsWizard(
     }
     if (!agys.some((a) => a.account === target.account))
       throw new Error(`agy@${target.account} is not a consented account`);
-    if (await pooled("gemini-credits", target.account))
-      throw new Error(`agy@${target.account} owns ${keyId("gemini-credits", target.account)} already`);
+    const owned = await pooled("gemini-credits", target.account);
+    if (owned !== undefined) throw new Error(`agy@${target.account} owns ${owned} already`);
     await addPool(io, target, ctx);
     return "Ready.";
   }
@@ -1697,21 +1761,25 @@ async function runCreditsWizard(
     const { account } = target;
     const owner = claudes.find((a) => a.account === account);
     if (!owner) throw new Error(`claude@${account} is not a consented account`);
+    if (account === DEFAULT_ACCOUNT && twin !== undefined)
+      throw new Error(`claude@${account} is the same login as ${twin}; run: schmear credits ${twin}`);
     if (owner.plan === undefined)
       throw new Error(`could not read claude@${account}'s plan; check \`claude auth status\``);
     if (planCredits(owner.plan) === undefined)
       throw new Error(`claude@${account}'s plan includes no API credits`);
-    if (await pooled("claude-credits", account))
-      throw new Error(`claude@${account} owns ${keyId("claude-credits", account)} already`);
+    const owned = await pooled("claude-credits", account);
+    if (owned !== undefined) throw new Error(`claude@${account} owns ${owned} already`);
     await addPool(io, { agent: "claude", ...owner }, ctx);
     return "Ready.";
   }
   for (;;) {
     const credits = (await readConfig()).credits ?? {};
-    const free = (key: CreditKey, account: string) => !(keyId(key, account) in credits);
+    const free = (key: CreditKey, account: string) => ownedPool(credits, key, account, emails) === undefined;
     const eligible = [
       ...claudes.flatMap(({ account, plan, email }) =>
-        planCredits(plan) !== undefined && free("claude-credits", account)
+        planCredits(plan) !== undefined &&
+        free("claude-credits", account) &&
+        !(account === DEFAULT_ACCOUNT && twin !== undefined)
           ? [
               {
                 value: `claude@${account}`,

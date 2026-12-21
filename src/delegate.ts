@@ -312,7 +312,7 @@ const readOf = (lane: Lane): string =>
 /**
  * Each reading of `ordered` (one agent's instances), with an error when another instance reads the same login email:
  * routing both would count one quota twice. Labeled instances are compared first, in order, so a later labeled twin
- * is refused and `@default` on a labeled login folds into it.
+ * is refused and `@default` on a labeled login folds into it, marking it the `driver`.
  */
 export function sameLogins(ordered: [string, UsageReading][]): [string, UsageReading][] {
   const first = new Map<string, string>(); // email → first instance id
@@ -325,9 +325,14 @@ export function sameLogins(ordered: [string, UsageReading][]): [string, UsageRea
     if (!r.email || r.error) continue;
     const prior = first.get(r.email);
     if (prior === undefined) first.set(r.email, id);
-    else if (isDefault(id))
-      marked.set(id, { ...r, error: `same login as ${prior} (${r.email}); routes as ${prior}` });
-    else
+    else if (isDefault(id)) {
+      marked.set(id, {
+        ...r,
+        error: `same login as ${prior} (${r.email}); routes as ${prior}`,
+        routesAs: prior,
+      });
+      marked.set(prior, { ...(ordered.find(([o]) => o === prior)?.[1] as UsageReading), driver: true });
+    } else
       marked.set(id, {
         ...r,
         error: `same login as ${prior} (${r.email}): routing both would count one quota twice. Sign ${id} in to a different account: schmear init`,

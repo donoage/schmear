@@ -164,6 +164,7 @@ export interface Snapshot {
     source?: string;
     email?: string;
     plan?: string;
+    driver?: true; // the labeled login the agent's own CLI is signed in to; its `@default` twin has no reading here
     login?: string;
     owner?: string; // a credit pool's: its login, when that login's email is the pool's owner email
     fetchedAt?: number;
@@ -229,6 +230,7 @@ function snapshotReading(
     ...(reading.source !== undefined ? { source: reading.source } : {}),
     ...(reading.email !== undefined ? { email: reading.email } : {}),
     ...(reading.plan !== undefined ? { plan: reading.plan } : {}),
+    ...(reading.driver ? { driver: true } : {}),
     ...(reading.login !== undefined ? { login: reading.login } : {}),
     ...(reading.owner !== undefined ? { owner: reading.owner } : {}),
     fetchedAt: reading.fetchedAt,
@@ -272,8 +274,9 @@ async function usageState(
     const instance = parseInstance(id);
     return instance && instance.account !== DEFAULT_ACCOUNT ? [instance] : [];
   });
+  const folded = (agent: AgentId) => readings.get(instanceId(agent, DEFAULT_ACCOUNT))?.routesAs !== undefined;
   const allBlocks = Object.values(adapters).flatMap((adapter) => [
-    block(instanceId(adapter.id, DEFAULT_ACCOUNT)),
+    ...(folded(adapter.id) ? [] : [block(instanceId(adapter.id, DEFAULT_ACCOUNT))]),
     ...accounts.filter((a) => a.agent === adapter.id).map((a) => block(instanceId(a.agent, a.account))),
   ]);
   const blocks = config.hideInactive
@@ -306,7 +309,10 @@ async function usageState(
             const pool = parseCreditPool(id);
             return pool?.key === key ? [pool.name] : [];
           })
-        : [DEFAULT_ACCOUNT, ...accounts.filter((a) => a.agent === agentOf(key)).map((a) => a.account)]
+        : [
+            ...(folded(agentOf(key)) ? [] : [DEFAULT_ACCOUNT]),
+            ...accounts.filter((a) => a.agent === agentOf(key)).map((a) => a.account),
+          ]
       ).flatMap((account) => {
         const kid = keyId(key, account);
         const id = `${kid}:${model}`;
@@ -367,6 +373,9 @@ function formatReading(reading: SnapshotReading): string[] {
   }
   if (reading.plan !== undefined) {
     lines.push(`plan: ${reading.plan}`);
+  }
+  if (reading.driver) {
+    lines.push("driver: your CLI is signed in to this login");
   }
   if (reading.skipped !== undefined) {
     lines.push(`skipped: ${reading.skipped}`);
