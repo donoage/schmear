@@ -4,6 +4,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions are 0
 
 ## [Unreleased]
 
+## [0.11.7] - 2026-12-22
+
 ### Fixed
 
 - The apps' Refresh button now reads usage from each provider. It reused readings up to 5 minutes old, so a quota reset did not show. `schmear usage --fresh` does the same.
