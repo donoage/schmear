@@ -61,6 +61,18 @@ private slots:
         QVERIFY(store.error().isEmpty());
     }
 
+    void onlyAFreshRefreshSkipsTheCache()
+    {
+        writeSchmear("echo \"$*\" >> \"$HOME/args\"; cat '" SCHMEAR_FIXTURES "/snapshot.json'");
+        Store store;
+        refreshAndWait(store);
+        store.refresh(true);
+        QTRY_VERIFY_WITH_TIMEOUT(!store.refreshing(), 10000);
+        QFile args(home() + "/args");
+        QVERIFY(args.open(QIODevice::ReadOnly));
+        QCOMPARE(args.readAll(), QByteArray("usage --json\nusage --json --fresh\n"));
+    }
+
     void failureKeepsTheSnapshot()
     {
         Store store;

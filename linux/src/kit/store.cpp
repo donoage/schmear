@@ -20,12 +20,12 @@ Store::Store(Snapshot snapshot, double now, QObject *parent) : QObject(parent), 
 
 void Store::start()
 {
-    connect(&m_timer, &QTimer::timeout, this, &Store::refresh);
+    connect(&m_timer, &QTimer::timeout, this, [this] { refresh(); });
     m_timer.start(60 * 1000);
     refresh();
 }
 
-void Store::refresh()
+void Store::refresh(bool fresh)
 {
     m_now = currentTime();
     if (m_refreshing) {
@@ -34,7 +34,10 @@ void Store::refresh()
     }
     m_refreshing = true;
     emit changed();
-    Cli::run({QStringLiteral("usage"), QStringLiteral("--json")}, {}, this, [this](const Reply &reply) {
+    QStringList args{QStringLiteral("usage"), QStringLiteral("--json")};
+    if (fresh)
+        args << QStringLiteral("--fresh");
+    Cli::run(args, {}, this, [this](const Reply &reply) {
         m_notInstalled = reply.status == Reply::NotInstalled;
         if (reply.status == Reply::Ok) {
             QString error;

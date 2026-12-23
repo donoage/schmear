@@ -72,7 +72,7 @@ struct PopoverView: View {
             }
             Spacer()
             Button {
-                Task { await store.refresh() }
+                Task { await store.refresh(fresh: true) }
             } label: {
                 if store.isRefreshing {
                     ProgressView().controlSize(.mini)

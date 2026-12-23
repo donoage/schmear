@@ -575,7 +575,10 @@ export interface ViewOpts {
 
 const HELP_COMMANDS: Array<[command: string, description: string]> = [
   ["init [--yes]", "detect CLIs, pick subscriptions, register the MCP server in each host"],
-  ["usage [--json] [--driver <id>]", "show each subscription's quota and where the next task would go"],
+  [
+    "usage [--json] [--fresh] [--driver <id>]",
+    "show each subscription's quota and where the next task would go",
+  ],
   ["tiers [--json]", "print the tier list"],
   ["tiers set", "replace the tier list with the JSON array of arrays on stdin"],
   ["tiers reset", "restore the default tier list"],
@@ -609,6 +612,7 @@ const HELP_OPTIONS: Array<[option: string, description: string, applies: string[
     "usage: print one JSON snapshot, from the routing cache; tiers: print JSON in a terminal too",
     ["usage", "tiers"],
   ],
+  ["--fresh", "usage: read every subscription now instead of using a recent reading", ["usage"]],
   [
     "--driver <id>",
     "route as if this agent were driving, keeping its reserve (claude, codex, grok, agy, opencode, cursor)",

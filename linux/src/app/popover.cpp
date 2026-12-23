@@ -410,7 +410,7 @@ QWidget *PopoverWindow::buildContent()
     refresh->setToolTip(QStringLiteral("Refresh"));
     refresh->setAccessibleName(refreshing ? QStringLiteral("Refreshing") : QStringLiteral("Refresh"));
     refresh->setEnabled(!refreshing);
-    connect(refresh, &QToolButton::clicked, m_store, &Store::refresh);
+    connect(refresh, &QToolButton::clicked, m_store, [this] { m_store->refresh(true); });
     header->addWidget(refresh);
     root->addLayout(header);
 

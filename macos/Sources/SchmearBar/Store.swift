@@ -43,7 +43,8 @@ import UserNotifications
         }
     }
 
-    func refresh() async {
+    /// `fresh` skips the CLI's usage cache; polling leaves it on so it reads quota no more often than routing does.
+    func refresh(fresh: Bool = false) async {
         now = Date()
         guard !isRefreshing else { return }
         isRefreshing = true
@@ -52,7 +53,7 @@ import UserNotifications
             now = Date()
         }
         do {
-            let snapshot = try Snapshot.decode(await Schmear.run(["usage", "--json"]))
+            let snapshot = try Snapshot.decode(await Schmear.run(["usage", "--json"] + (fresh ? ["--fresh"] : [])))
             self.snapshot = snapshot
             error = nil
             installState = .installed

@@ -426,8 +426,9 @@ const NO_SUBSCRIPTIONS = "No subscriptions set up. Run schmear init.";
 export async function cliUsageText(
   adapters: Partial<Record<AgentId, AgentAdapter>>,
   driver: AgentId | null,
+  maxAgeMs = USAGE_SHOW_MS,
 ): Promise<string> {
-  const [state, warnings] = await Promise.all([usageState(adapters, driver, USAGE_SHOW_MS), hostWarnings()]);
+  const [state, warnings] = await Promise.all([usageState(adapters, driver, maxAgeMs), hostWarnings()]);
   const none = state.readings.every((r) => r.skipped === "not configured");
   return [
     formatSnapshot(state),

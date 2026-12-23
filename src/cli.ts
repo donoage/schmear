@@ -84,6 +84,7 @@ function parseCli() {
         stdin: { type: "boolean" },
         label: { type: "string" },
         json: { type: "boolean" },
+        fresh: { type: "boolean" },
         driver: { type: "string" },
       },
     });
@@ -108,7 +109,7 @@ function parseCli() {
 const COMMAND_OPTIONS: Record<string, string[]> = {
   init: ["yes"],
   uninstall: ["yes"],
-  usage: ["json", "driver"],
+  usage: ["json", "fresh", "driver"],
   tiers: ["json"],
   "tiers set": [],
   "tiers reset": [],
@@ -166,13 +167,14 @@ async function main(): Promise<void> {
     if (values.driver !== undefined && id === null) {
       throw new Error(`--driver must be one of ${AGENT_IDS.join(", ")}`);
     }
+    const maxAgeMs = values.fresh ? 0 : values.json ? USAGE_ROUTE_MS : USAGE_SHOW_MS;
     let text: string;
     if (values.json) {
-      text = JSON.stringify(await snapshot(adapters, id, USAGE_ROUTE_MS));
+      text = JSON.stringify(await snapshot(adapters, id, maxAgeMs));
     } else if (tty) {
-      text = renderUsage(await snapshot(adapters, id, USAGE_SHOW_MS), { ...view, now: Date.now() });
+      text = renderUsage(await snapshot(adapters, id, maxAgeMs), { ...view, now: Date.now() });
     } else {
-      text = await cliUsageText(adapters, id);
+      text = await cliUsageText(adapters, id, maxAgeMs);
     }
     process.stdout.write(`${text}\n`);
     return;

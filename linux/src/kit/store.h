@@ -16,7 +16,8 @@ public:
     Store(Snapshot snapshot, double now, QObject *parent = nullptr);
     void start();
     // A call while one runs only updates now, so refreshes never overlap.
-    void refresh();
+    // `fresh` skips the CLI's usage cache; polling leaves it on so it reads quota no more often than routing does.
+    void refresh(bool fresh = false);
     // Runs `schmear init --yes`; on success sets reconnectHint and refreshes.
     void reconnect();
     void dismissReconnectHint();
