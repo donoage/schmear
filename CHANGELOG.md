@@ -4,6 +4,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions are 0
 
 ## [Unreleased]
 
+## [0.11.9] - 2026-12-24
+
+### Changed
+
+- The bundled ACP adapters use `@modelcontextprotocol/sdk` 1.32.3 and hono 4.13.28.
+
 ## [0.11.8] - 2026-12-23
 
 ### Fixed
