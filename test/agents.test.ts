@@ -1,5 +1,14 @@
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, mock } from "node:test";
@@ -939,6 +948,24 @@ describe("agyAdapter", () => {
     assert.equal(spec.authenticate, undefined);
     assert.deepEqual(spec.config, { model: "gemini-helium", effort: "medium" });
     assert.ok(spec.failReply);
+  });
+
+  it("a credit home gets the account's current toolPermission and no other setting", async () => {
+    const HOME = mkdtempSync(join(tmpdir(), "schmear-agy-home-"));
+    const settings = join(HOME, ".gemini", "antigravity-cli", "settings.json");
+    mkdirSync(join(HOME, ".gemini", "antigravity-cli"), { recursive: true });
+    const lane = { ...AGY_LANE, key: "gemini-credits", account: "perm" } as unknown as Lane;
+    const launch = () => agyAdapter.launch(lane, CWD, "/usr/local/bin/agy", { HOME });
+    const written = async () => {
+      const home = (await launch()).args[2] as string;
+      return JSON.parse(readFileSync(join(home, "antigravity-cli", "settings.json"), "utf8"));
+    };
+    writeFileSync(settings, JSON.stringify({ toolPermission: "always-proceed", model: "m" }));
+    assert.deepEqual(await written(), { toolPermission: "always-proceed" });
+    writeFileSync(settings, "{");
+    await assert.rejects(launch(), (err: Error) => err.message.startsWith(`cannot read ${settings}: `));
+    rmSync(settings);
+    assert.deepEqual(await written(), {});
   });
 
   it("adds the key and key-mode authenticate for a credit run", async () => {

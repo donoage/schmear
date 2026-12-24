@@ -1626,7 +1626,7 @@ async function addPool(
         keyDetail: `Create it at ${KEY_SITE.gemini} in a project billed to the billing account your Developer Program credit is applied to (me.developers.google.com/benefits). Input is hidden. Enter alone skips.`,
         title: "Type yes to confirm the Gemini API key and billing account",
         detail:
-          "Spend this credit down to 2% through Antigravity on your Gemini API key. schmear reads the monthly credit from a Google session, or estimates it without one; it cannot see your AI Studio prepaid balance, and a run has no spend limit, so it can spend past the credit into that balance before Google stops at zero; whether runs draw the credit before that balance is not yet verified. Keep that balance small, keep auto-reload off, and confirm this key's project bills to the billing account your credit is applied to. Credit runs do not load your Antigravity settings, MCP servers or skills.",
+          "Spend this credit down to 2% through Antigravity on your Gemini API key. schmear reads the monthly credit from a Google session, or estimates it without one; it cannot see your AI Studio prepaid balance, and a run has no spend limit, so it can spend past the credit into that balance before Google stops at zero; whether runs draw the credit before that balance is not yet verified. Keep that balance small, keep auto-reload off, and confirm this key's project bills to the billing account your credit is applied to. Credit runs do not load your Antigravity MCP servers or skills, and of its settings follow only toolPermission.",
       },
       ctx.fetchFn,
       ctx.sys,

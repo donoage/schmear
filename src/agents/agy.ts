@@ -1,11 +1,11 @@
 import { spawn } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { workerEnv } from "../acp.ts";
-import { dataDir } from "../state.ts";
+import { dataDir, writeAtomic } from "../state.ts";
 import {
   type AgentAdapter,
   type AgentPool,
@@ -755,6 +755,20 @@ export async function readAgyUsage(
   return email ? { ...reading, email } : reading;
 }
 
+/** The account's `toolPermission`, as the settings file of its credit home; undefined leaves agy's default, which asks. */
+async function creditSettings(env: Record<string, string>): Promise<string> {
+  const path = join(env.HOME || homedir(), ".gemini", "antigravity-cli", "settings.json");
+  let toolPermission: unknown;
+  try {
+    ({ toolPermission } = JSON.parse(await readFile(path, "utf8")));
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
+      throw new Error(`cannot read ${path}: ${errorMessage(err)}`);
+    }
+  }
+  return `${JSON.stringify({ toolPermission })}\n`;
+}
+
 /** A credit lane's launch: its key in this spawn's env, and the mandatory key-mode `authenticate` (R43). agy has no budget stop. */
 export const agyCreditSpec = (spec: LaunchSpec, key: string, _budgetUsd: number): LaunchSpec => ({
   ...spec,
@@ -809,17 +823,17 @@ export const agyAdapter: AgentAdapter = {
   },
 
   async launch(lane: Lane, _cwd: string, bin: string, env?: Record<string, string>): Promise<LaunchSpec> {
-    const credit = lane.key === "gemini-credits";
+    const spawnEnv = agyEnv(env);
     let args = ["acp"];
-    if (credit) {
+    if (lane.key === "gemini-credits") {
       const home = join(dataDir(), "credit-homes", keyId(lane.key, lane.account));
-      await mkdir(home, { recursive: true, mode: 0o700 });
+      await writeAtomic(join(home, "antigravity-cli", "settings.json"), await creditSettings(spawnEnv));
       args = ["acp", "--gemini-dir", home];
     }
     return {
       command: bin,
       args,
-      env: agyEnv(env),
+      env: spawnEnv,
       config: { model: lane.model, effort: lane.effort },
       failReply: AGY_FAIL_REPLY,
     };

@@ -4,6 +4,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions are 0
 
 ## [Unreleased]
 
+### Fixed
+
+- Gemini credit workers follow the account's Antigravity `toolPermission`. They ran in a home with no settings, so they asked before every command and every file outside the task's directory, even with `always-proceed` set.
+
 ## [0.11.7] - 2026-12-22
 
 ### Fixed

@@ -2125,7 +2125,7 @@ describe("init", () => {
         assert.match(text, /it cannot see your AI Studio prepaid balance/);
         assert.match(
           text,
-          /confirm this key's project bills to the billing account your credit is applied to\. Credit runs do not load your Antigravity settings/,
+          /confirm this key's project bills to the billing account your credit is applied to\. Credit runs do not load your Antigravity MCP servers or skills, and of its settings follow only toolPermission/,
         );
         assert.deepEqual(store.items, { "schmear-gemini-default": GEMINI_KEY });
         noKeyIn(out + text + readFileSync(configJson, "utf8"), store.calls);
