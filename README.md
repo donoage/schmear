@@ -215,7 +215,7 @@ After the subscription checklist, `schmear init` asks "Add another subscription?
 
 `schmear usage` then shows `claude@work` as its own pools next to `claude@default`, and the router weighs it by pace like any other subscription. schmear doesn't switch your login: it sets `CLAUDE_CONFIG_DIR` only on the worker processes it starts for that account, so the agent you're typing in stays on its own login. Codex, Grok and Antigravity work the same way; see [Accounts](docs/guide.md#accounts). OpenCode supports only its default login.
 
-Enterprise and team accounts billed in dollars (Claude Enterprise spend, Codex Business, Cursor teams) rank after weekly subscriptions, so expiring quota is used first; set `"priority": "normal"` on the account in `~/.config/schmear/config.json` to weigh it by pace instead. schmear never spends paid money past a plan, such as Codex credits or Claude extra usage, unless that account sets `"allowSpend": true`: without it, an account that would spend gets no tasks, and a Claude task that starts drawing on extra usage is stopped and retried elsewhere.
+Enterprise and team accounts billed in dollars (Claude Enterprise spend, Codex Business, Cursor teams) rank after weekly subscriptions, so expiring quota is used first; set `"priority": "normal"` on the account in `~/.config/schmear/config.json` to weigh it by pace instead. schmear never spends paid money past a plan, such as Codex credits, Cursor on-demand usage or Claude extra usage, unless that account sets `"allowSpend": true`: without it, an account that would spend gets no tasks, and a Claude task that starts drawing on extra usage is stopped and retried elsewhere.
 
 ### API credits
 

@@ -73,8 +73,7 @@ const balance = (at: number, usd: number, floorUsd: number): Extract<LedgerLine,
 const ledgerFile = (id = ID) => join(stateDir(), "ledger", `${id}.jsonl`);
 const keyErrorFile = (id = ID) => join(stateDir(), "key-errors", `${id}.json`);
 const left = async (id = ID) => replay(await readLedger(id)).left;
-const kinds = async (id = ID) =>
-  (await readLedger(id)).map((l) => (l.kind === "cleared" ? [l.kind] : [l.kind, l.usd]));
+const kinds = async (id = ID) => (await readLedger(id)).map((l) => ("usd" in l ? [l.kind, l.usd] : [l.kind]));
 
 /** The fake Console: each cookie's API orgs, each org's balance (status ≠ 200 answers that status). */
 interface Vendor {
@@ -236,7 +235,7 @@ describe("replay", () => {
     );
   });
 
-  it("releases an unsettled reserve once it is older than the 30 h TTL", () => {
+  it("counts an unsettled reserve as spent once it is older than the 30 h TTL, until the next balance line", () => {
     const t0 = 1_000_000;
     const lines = [balance(t0, 100, 2), task(t0, "killed", "reserve", 10)];
     const at = (h: number) => {
@@ -249,9 +248,9 @@ describe("replay", () => {
       open: { killed: 10 },
       exhausted: false,
     });
-    assert.deepEqual(at(31), { base: { usd: 100, floorUsd: 2 }, left: 100, open: {}, exhausted: false });
-    // Released before a later line, so a reserve sized on the released room is valid.
-    assert.deepEqual(replayed([...lines, task(t0 + 31 * 3.6e6, "next", "reserve", 98)]).open, { next: 98 });
+    assert.deepEqual(at(31), { base: { usd: 100, floorUsd: 2 }, left: 90, open: {}, exhausted: false });
+    assert.deepEqual(replayed([...lines, task(t0 + 31 * 3.6e6, "next", "reserve", 98)]).open, {});
+    assert.equal(replayed([...lines, balance(t0 + 31 * 3.6e6, 95, 2)]).left, 95);
   });
 
   it("ignores a balance line not newer than the base, so a settle between duplicates still counts", () => {
@@ -658,9 +657,8 @@ describe("readCreditPools", () => {
       assert.match(String(r?.error), error);
       assert.deepEqual(r?.pools[0]?.windows, []);
       assert.equal(r?.pools[0]?.usd, undefined);
-      assert.equal(existsSync(ledgerFile()), false);
       assert.deepEqual(await reserveCredit(ID, POOL, 100, "a"), { budget: 0, clipped: true });
-      assert.equal(existsSync(ledgerFile()), false);
+      assert.deepEqual(await kinds(), name === "non-USD" ? [["refusal"]] : []);
       const routed = route({
         now: Date.now(),
         holder: null,
@@ -703,7 +701,36 @@ describe("estimated balance", () => {
     const r = (await read({ [ID]: GRANTED })).get(ID);
     assert.match(String(r?.error), /has auto-reload on/);
     assert.deepEqual(r?.pools[0]?.windows, []);
-    assert.deepEqual(await kinds(ID), [["balance", 100]]);
+    assert.deepEqual(await kinds(ID), [["balance", 100], ["refusal"]]);
+  });
+
+  it("a refusal stands through unread balances and blocks a reserve, until a newer read accepts the pool", async () => {
+    await read({ [ID]: GRANTED });
+    await sleep(2);
+    vendor.credits[ORG_A] = { usd: 100, granted: 100, autoReload: { enabled: true } };
+    await read({ [ID]: GRANTED });
+    await read({ [ID]: GRANTED });
+    for (const status of [429, 500, 401]) {
+      await sleep(2);
+      vendor.credits[ORG_A] = { usd: 100, granted: 100, status };
+      const r = (await read({ [ID]: GRANTED })).get(ID) as UsageReading;
+      assert.match(
+        String(r.error),
+        /has auto-reload on; .*the pool stays off until a newer read accepts it; /,
+      );
+      assert.equal(routes(r).assignments[0], null);
+    }
+    assert.equal((await reserveCredit(ID, POOL, 100, "t")).budget, 0);
+    assert.deepEqual(await kinds(ID), [["balance", 100], ["refusal"]]);
+    await sleep(2);
+    vendor.credits[ORG_A] = { usd: 100, granted: 100 };
+    const ok = (await read({ [ID]: GRANTED })).get(ID) as UsageReading;
+    assert.equal(ok.error, undefined);
+    assert.notEqual(routes(ok).assignments[0], null);
+    // The unchanged balance starts no new base, so settles since the last one still count.
+    assert.deepEqual(await kinds(ID), [["balance", 100], ["refusal"], ["refusal"]]);
+    vendor.credits[ORG_A] = { usd: 100, granted: 100, status: 429 };
+    assert.equal((await read({ [ID]: GRANTED })).get(ID)?.error, undefined);
   });
 
   it("an unreadable balance is the last read minus spending since, and routes", async () => {
@@ -842,18 +869,18 @@ describe("reserveCredit", () => {
     assert.deepEqual(await reserveCredit(SIDE, noCap, 200, "d"), { budget: 20, clipped: false });
   });
 
-  it("a leaked reserve past the TTL frees its room for the next reserve in one append", async () => {
+  it("a leaked reserve past the TTL counts as spent, so the next reserve gets only the rest", async () => {
     const h = 3.6e6;
-    await appendLedger(ID, balance(Date.now() - 32 * h, 12, 2));
+    await appendLedger(ID, balance(Date.now() - 32 * h, 15, 2));
     await appendLedger(ID, task(Date.now() - 31 * h, "leaked", "reserve", 10));
     assert.deepEqual(await reserveCredit(ID, { ...POOL, taskCapUsd: 5 }, 100, "t1"), {
-      budget: 5,
-      clipped: false,
+      budget: 3,
+      clipped: true,
     });
     assert.deepEqual(await kinds(), [
-      ["balance", 12],
+      ["balance", 15],
       ["reserve", 10],
-      ["reserve", 5],
+      ["reserve", 3],
     ]);
   });
 
@@ -1849,6 +1876,17 @@ describe("gemini-credits spend path", () => {
       ["settle", 0],
     ]);
     assert.equal(await left(GID), 8);
+  });
+
+  it("a rate-limited run settles its whole reserve, since it may have spent before the limit", async () => {
+    const reply = "partial\n⚠ agent executor error: Error 429, RESOURCE_EXHAUSTED";
+    const { adapters } = await setup({ script: { reply } });
+    await run1(adapters);
+    assert.deepEqual(await kinds(GID), [
+      ["balance", 8],
+      ["reserve", 1],
+      ["settle", 1],
+    ]);
   });
 
   it("validates billingAccount and rejects taskCapUsd", () => {

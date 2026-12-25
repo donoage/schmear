@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHmac, randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { workerEnv } from "../src/acp.ts";
@@ -142,6 +142,7 @@ function makeFakeAdapter(opts: {
   return {
     id,
     home: { env: "CLAUDE_CONFIG_DIR", login: [] },
+    ...(id === "claude" ? { reportsCost: true } : {}),
     isClient: () => false,
     async find() {
       throw new Error("delegate must take the binary from the config");
@@ -2121,6 +2122,35 @@ describe("paid spend and budget", () => {
       );
     });
     assert.equal(launched, 0);
+  });
+
+  it("budgetUsd skips an agent whose tasks report no cost", async () => {
+    writeConfig({ "claude@default": { ...consented("claude"), budgetUsd: 100, billing: "unmetered" } });
+    const { reportsCost: _, ...costless } = makeFakeAdapter({ scriptForTask: () => ({ reply: "ok" }) });
+    assert.equal(
+      (await readDefault(costless))?.error,
+      "budgetUsd cannot be enforced: claude tasks report no cost; remove budgetUsd from claude@default",
+    );
+  });
+
+  it("an unreadable spend ledger skips the account instead of counting $0", async () => {
+    writeConfig({ "claude@default": { ...consented("claude"), budgetUsd: 100, billing: "unmetered" } });
+    const adapter = makeFakeAdapter({ scriptForTask: () => ({ reply: "ok" }) });
+    const ledger = join(stateDir(), "spend", "claude@default.jsonl");
+    mkdirSync(dirname(ledger), { recursive: true });
+    writeFileSync(ledger, "not json\n");
+    try {
+      assert.match(
+        (await readDefault(adapter))?.error ?? "",
+        /^spend ledger unreadable: .* line 1 is not JSON/,
+      );
+      rmSync(ledger);
+      mkdirSync(ledger);
+      assert.match((await readDefault(adapter))?.error ?? "", /^spend ledger unreadable: EISDIR/);
+    } finally {
+      rmSync(ledger, { recursive: true, force: true });
+    }
+    assert.equal((await readDefault(adapter))?.error, undefined);
   });
 
   describe("spend-limit marker", () => {

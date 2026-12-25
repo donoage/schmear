@@ -292,43 +292,41 @@ export async function recordExhausted(instance: string, now = Date.now()): Promi
   await appendFile(path, `${JSON.stringify({ at: now, exhausted: true })}\n`, { mode: 0o600 });
 }
 
+/** Complete lines of an account's spend ledger; only a missing file is empty, so an unreadable one never counts as $0. */
+async function readSpendRows(instance: string): Promise<Record<string, unknown>[]> {
+  let text: string;
+  try {
+    text = await readFile(spendPath(instance), "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw new Error(`spend ledger unreadable: ${errorMessage(err)}`);
+  }
+  return text
+    .slice(0, text.lastIndexOf("\n") + 1)
+    .split("\n")
+    .flatMap((line, i) => {
+      if (!line.trim()) return [];
+      try {
+        return [JSON.parse(line) as Record<string, unknown>];
+      } catch {
+        throw new Error(`spend ledger unreadable: ${spendPath(instance)} line ${i + 1} is not JSON`);
+      }
+    });
+}
+
 /** The newest spend-limit marker's time (epoch ms), if any. */
 export async function readExhaustedAt(instance: string): Promise<number | undefined> {
-  const text = await readFile(spendPath(instance), "utf8").catch(() => "");
-  let newest: number | undefined;
-  for (const line of text.split("\n")) {
-    if (!line.trim()) continue;
-    try {
-      const row = JSON.parse(line) as { at?: unknown; exhausted?: unknown };
-      if (row.exhausted === true && typeof row.at === "number" && (newest === undefined || row.at > newest))
-        newest = row.at;
-    } catch {
-      // ignore malformed ledger lines
-    }
-  }
-  return newest;
+  const at = (await readSpendRows(instance)).flatMap((row) =>
+    row.exhausted === true && typeof row.at === "number" ? [row.at] : [],
+  );
+  return at.length > 0 ? Math.max(...at) : undefined;
 }
 
 /** Sums recorded USD spend for `instance` since `cycleStart` (epoch ms). */
 export async function readCycleSpend(instance: string, cycleStart: number): Promise<number> {
-  const text = await readFile(spendPath(instance), "utf8").catch(() => "");
-  let total = 0;
-  for (const line of text.split("\n")) {
-    if (!line.trim()) continue;
-    try {
-      const row = JSON.parse(line) as { at?: unknown; usd?: unknown };
-      if (
-        typeof row.at === "number" &&
-        row.at >= cycleStart &&
-        typeof row.usd === "number" &&
-        Number.isFinite(row.usd) &&
-        row.usd > 0
-      ) {
-        total += row.usd;
-      }
-    } catch {
-      // ignore malformed ledger lines
-    }
-  }
-  return total;
+  return (await readSpendRows(instance)).reduce(
+    (sum, { at, usd }) =>
+      typeof at === "number" && at >= cycleStart && typeof usd === "number" && usd > 0 ? sum + usd : sum,
+    0,
+  );
 }

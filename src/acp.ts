@@ -51,6 +51,10 @@ export const STRIPPED_ENV_VARS = [
   "GROK_XAI_API_BASE_URL",
   "GROK_CLI_CHAT_PROXY_BASE_URL",
   "OPENCODE_API_KEY",
+  "CURSOR_API_KEY",
+  "CURSOR_AUTH_TOKEN",
+  "CURSOR_AUTH_TOKEN_FILE",
+  "CURSOR_API_ENDPOINT",
 ] as const;
 
 export function workerEnv(

@@ -532,6 +532,9 @@ export async function init(
     opencode: ["debug", "config", "--standalone"],
     cursor: ["mcp", "list"],
   };
+  // Listing loads a CLI's whole config, which in init's own directory can include a repository's plugins.
+  const neutral = stateDir();
+  await mkdir(neutral, { recursive: true, mode: 0o700 });
   const skill = await readFile(SKILL, "utf8");
   const hostNames = [...hosts.keys()].map((id) => HOSTS[id]);
   const results = await io.task(
@@ -547,7 +550,7 @@ export async function init(
           );
           const installed = await install(join(SKILL_DIRS[id](), "schmear", "SKILL.md"), skill);
           const agent = await subagentText(id, entry).then((text) => install(AGENT_FILES[id](), text));
-          const listed = "outcome" in registered ? await run(bin, list[id]) : undefined;
+          const listed = "outcome" in registered ? await run(bin, list[id], neutral) : undefined;
           update(`Registering with hosts (${++doneCount}/${hosts.size}) · ${HOSTS[id]}`);
           return { id, notes, registered, installed, agent, listed };
         }),
@@ -1826,9 +1829,9 @@ async function runCreditsWizard(
   }
 }
 
-async function run(bin: string, args: string[]): Promise<{ ok: boolean; output: string }> {
+async function run(bin: string, args: string[], cwd?: string): Promise<{ ok: boolean; output: string }> {
   try {
-    const { stdout, stderr } = await execFileAsync(bin, args, { timeout: HOST_CMD_TIMEOUT_MS });
+    const { stdout, stderr } = await execFileAsync(bin, args, { cwd, timeout: HOST_CMD_TIMEOUT_MS });
     return { ok: true, output: `${stdout}${stderr}`.trim() };
   } catch (err) {
     const e = err as { stdout?: string; stderr?: string; message: string };

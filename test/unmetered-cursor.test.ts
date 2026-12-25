@@ -32,6 +32,7 @@ describe("readCursorUsage", () => {
     globalThis.fetch = (async () => new Response("no", { status: 401 })) as typeof fetch;
     const r = await readCursorUsage(bin, undefined, async () => "tok");
     assert.equal(r.pools[0]?.unmetered, true);
+    assert.match(r.spends ?? "", /on-demand spend could not be read/);
     assert.equal(r.warnings.length, 1);
     assert.match(r.warnings[0] ?? "", /401/);
     const none = await readCursorUsage(bin, undefined, async () => undefined);
@@ -41,10 +42,11 @@ describe("readCursorUsage", () => {
     assert.match(empty.warnings[0] ?? "", /no spend row for me@example.com/);
   });
 
-  it("warns nothing for an account without a team", async () => {
+  it("an account without a team warns nothing and needs allowSpend, as its on-demand spend is unread", async () => {
     const bin = await statusBin("Logged in as me@example.com");
     const r = await readCursorUsage(bin, undefined, async () => "tok");
     assert.deepEqual(r.warnings, []);
+    assert.match(r.spends ?? "", /"allowSpend": true/);
     assert.equal(r.pools[0]?.unmetered, true);
   });
 });

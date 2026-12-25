@@ -8,6 +8,7 @@ import {
   mkdtempSync,
   readFileSync,
   readlinkSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
@@ -77,7 +78,7 @@ const claudeAddFails = join(home, "fake-claude-add-fails");
 const prelude = (name: string) => `#!${process.execPath}
 const fs = require("node:fs");
 const args = process.argv.slice(2);
-fs.appendFileSync(${JSON.stringify(callLog)}, JSON.stringify({ bin: ${JSON.stringify(name)}, args }) + "\\n");
+fs.appendFileSync(${JSON.stringify(callLog)}, JSON.stringify({ bin: ${JSON.stringify(name)}, args, cwd: process.cwd() }) + "\\n");
 const rpc = (answer) => {
   require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
     const msg = JSON.parse(line);
@@ -415,7 +416,7 @@ const runLogin = (header: string, label = "default", fetchFn: typeof fetch = con
 const runGoogleLogin = (header: string, label: string, fetchFn: typeof fetch) =>
   scripted([], (io) => loginGoogle(io, header, label, fetchFn));
 
-const calls = (): { bin: string; args: string[] }[] =>
+const calls = (): { bin: string; args: string[]; cwd: string }[] =>
   readFileSync(callLog, "utf8")
     .trim()
     .split("\n")
@@ -3120,6 +3121,7 @@ else process.exit(2);
           (c) => c.bin === "opencode" && !c.args.includes("--version") && c.args[0] !== "api",
         );
         assert.deepEqual(listed.at(-1)?.args, ["debug", "config", "--standalone"]);
+        assert.equal(listed.at(-1)?.cwd, realpathSync(stateDir()), "not the directory init was started in");
         assert.ok(!listed.some((c) => c.args[0] === "mcp"), "opencode mcp list starts a background service");
         assert.match(
           first.out,
