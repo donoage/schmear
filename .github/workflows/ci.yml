@@ -13,10 +13,12 @@ jobs:
   check:
     strategy:
       matrix:
-        # A pull request runs Linux alone; main and a release (release.yml) also run macOS, at the Node floor and the newest.
+        # A pull request runs Linux alone; main and a release (release.yml) add one macOS job, at the newest Node, which
+        # Homebrew installs: hosted Macs are scarce (retry.yml).
         os: ${{ fromJSON(github.event_name == 'push' && '["ubuntu-latest","xcode-27"]' || '["ubuntu-latest"]') }}
         node: [22.18.0, 22.x, 24.x, 26.x]
         exclude:
+          - { os: xcode-27, node: 22.18.0 }
           - { os: xcode-27, node: 22.x }
           - { os: xcode-27, node: 24.x }
     runs-on: ${{ matrix.os }}
