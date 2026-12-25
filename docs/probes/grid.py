@@ -1,18 +1,18 @@
 # Builds the default tier list from AA Intelligence Index v5.1 per-effort scores (artificialanalysis.ai/models/<id>)
-# and Epoch ECI 90% intervals (epoch.ai/data/eci_scores.csv), updated 2026-12-21 for Opus 5.6 / Sonnet 5.6 (docs/research/model-tiers.md §3).
+# and Epoch ECI 90% intervals (epoch.ai/data/eci_scores.csv), updated 2026-12-24 for Opus 5.6 / Sonnet 5.6 (docs/research/model-tiers.md §3).
 import json
 E = ["minimal", "low", "medium", "high", "xhigh", "max"]
-# Historical 2026-12-18 Claude bars (Haiku 5.5, Sonnet 5.5, Opus 5.5, Fable 5.2), held for non-Claude lanes until Epoch ECI
-# and AA Coding Agent Index rate 5.6.
+# Historical 2026-12-18 Claude bars (Haiku 5.5, Sonnet 5.5, Opus 5.5, Fable 5.2), held for non-Claude lanes: anchored to 5.6,
+# Grok and OpenCode Go would clear no tier.
 BAR_SCORES = {"haiku": dict(low=17, medium=22, high=26, xhigh=31, max=34),
               "sonnet": dict(low=23, medium=28, high=38, xhigh=46, max=52),
               "opus": dict(low=32, medium=45, high=48, xhigh=54, max=55),
               "fable": dict(low=51, medium=54, high=58, xhigh=59, max=62)}
-# Live 2026-12-21 AA v5.1 scores for Claude 5.6 (not yet rated by Epoch ECI or AA Coding Agent Index).
+# AA v5.1 scores for Claude 5.6.
 SONNET_56 = dict(low=46, medium=49, high=54, xhigh=57, max=59)
 OPUS_56 = dict(low=59, medium=59, high=61, xhigh=62, max=65)
 BAR_ANCHOR = {1: ("haiku", "medium"), 2: ("sonnet", "medium"), 3: ("opus", "medium"), 4: ("opus", "high"), 5: ("fable", "high")}
-CLAUDE_TIER = {1: ("sonnet", "medium"), 2: ("opus", "medium"), 3: ("opus", "high"), 4: ("opus", "xhigh"), 5: ("opus", "max")}
+CLAUDE_TIER = {1: ("sonnet", "medium"), 2: ("sonnet", "high"), 3: ("opus", "medium"), 4: ("opus", "high"), 5: ("opus", "xhigh")}
 # Each bar anchor's ECI interval low, and each rated model's interval high. A model whose high is below the anchor's low is
 # significantly weaker on Epoch, so it fails that tier whatever its AA score. A model Epoch does not rate: AA only.
 ECI_LOW = {"haiku": 158.23, "sonnet": 163.55, "opus": 165.52, "fable": 169.33}
@@ -58,12 +58,14 @@ LANES = {
 ALL = {"opencode-go"}
 # Owner rulings:
 # - 2026-12-20: agy-gemini steps Helium medium/high/xhigh across tiers 1-3 and Neon high at tier 4 (AA CAI effort scaling).
-# - 2026-12-21: hold the 2026-12-18 bars for other providers until ECI/CAI rate 5.6; swap Opus/Sonnet 5.5 -> 5.6 on
-#   agy-3p and Cursor tier 3 (Opus 5.6's fixed high id), and set the Claude tiers (CLAUDE_TIER).
+# - 2026-12-21: hold the 2026-12-18 bars for other providers; swap Opus/Sonnet 5.5 -> 5.6 on
+#   agy-3p and Cursor tier 3 (Opus 5.6's fixed high id), and set the Claude tiers.
+# - 2026-12-24: Claude tiers (CLAUDE_TIER) drop Opus max for Sonnet high at tier 2, and agy-3p follows at tier 2.
 OWNER = {
     ("agy-gemini", 2): [("gemini-helium", "high")],
     ("agy-gemini", 3): [("gemini-helium", "xhigh")],
     ("agy-gemini", 4): [("gemini-4-neon", "high")],
+    ("agy-3p", 2): [("claude-sonnet-5-6", "high")],
     ("agy-3p", 3): [("claude-opus-5-6", "medium")],
     ("agy-3p", 4): [("claude-opus-5-6", "high")],
     ("agy-3p", 5): [],

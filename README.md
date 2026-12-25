@@ -195,12 +195,12 @@ Usage readings are cached for up to 5 minutes. The full rules are in the [guide]
 
 ### Default tiers
 
-A task's tier is the weakest model class it may run on. The five tiers are anchored to Claude: Sonnet at `medium` effort, then Opus at `medium`, `high`, `xhigh` and `max`. Non-Claude pools stay on the 2026-12-20 bars from the [Artificial Analysis Intelligence Index](https://artificialanalysis.ai/) (v5.1), [Epoch AI's Capabilities Index](https://epoch.ai/data/eci_scores.csv), and AA's Coding Agent Index until Epoch and CAI rate Claude 5.6; Antigravity Gemini steps Helium (`high`, `xhigh`) across tiers 2–3 and runs Neon `high` at tier 4 by owner ruling. Antigravity's Claude entries target 5.6 and are skipped as not offered until Antigravity adds them.
+A task's tier is the weakest model class it may run on. The five tiers are anchored to Claude: Sonnet at `medium` and `high` effort, then Opus at `medium`, `high` and `xhigh`. Non-Claude pools stay on the 2026-12-20 bars from the [Artificial Analysis Intelligence Index](https://artificialanalysis.ai/) (v5.1), [Epoch AI's Capabilities Index](https://epoch.ai/data/eci_scores.csv), and AA's Coding Agent Index, since re-anchoring them to Claude 5.6 would leave Grok and OpenCode Go in no tier; Antigravity Gemini steps Helium (`high`, `xhigh`) across tiers 2–3 and runs Neon `high` at tier 4 by owner ruling. Antigravity's Claude entries target 5.6 and are skipped as not offered until Antigravity adds them.
 
 | Tier | Claude | Codex | Grok | Antigravity: Gemini | Antigravity: Claude | OpenCode Go | Cursor |
 |---|---|---|---|---|---|---|---|
-| 1 | Haiku | GPT-6 Luna @max | Grok 4.7 | Gemini Helium | Sonnet 5.6 | DeepSeek V4.1 Flash @high, Kimi K3.1 Pro @max, GLM-5.4 @high, MiniMax M4, Haiku 5.5, GPT-6 Luna @max, Grok 4.7 | Haiku 5.5 @high |
-| 2 | Sonnet | GPT-6.1 Terra | — | Gemini Helium @high | Sonnet 5.6 | DeepSeek V4.1 Flash @high, MiniMax M4 | GPT-6.1 Terra |
+| 1 | Sonnet | GPT-6 Luna @max | Grok 4.7 | Gemini Helium | Sonnet 5.6 | DeepSeek V4.1 Flash @high, Kimi K3.1 Pro @max, GLM-5.4 @high, MiniMax M4, Haiku 5.5, GPT-6 Luna @max, Grok 4.7 | Haiku 5.5 @high |
+| 2 | Sonnet @high | GPT-6.1 Terra | — | Gemini Helium @high | Sonnet 5.6 @high | DeepSeek V4.1 Flash @high, MiniMax M4 | GPT-6.1 Terra |
 | 3 | Opus | GPT-6.1 Terra @max | — | Gemini Helium @xhigh | Opus 5.6 | — | Opus 5.6 @high |
 | 4 | Opus @high | GPT-6.2 Sol | — | Gemini 4 Neon @high | Opus 5.6 @high | — | Gemini Helium @high |
 | 5 | Opus @xhigh | GPT-6.3 Astra @high | — | Gemini 4 Neon @xhigh | — | — | GPT-6.3 Astra @high |

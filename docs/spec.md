@@ -393,7 +393,7 @@ OpenCode Go is a subscription of OpenCode Console (opencode.ai) that opencode sp
 
 ### 9.1 Tier list (`src/tiers.ts`)
 
-- `DEFAULT_TIERS: string[][]` is the default list; its ratings, sources and rule are `docs/research/model-tiers.md` §3. A tier is a list of `lane:model@effort` entries; index 0 is tier 1, the weakest. The default has five tiers (Claude tiers Sonnet `medium`, then Opus `medium`, `high`, `xhigh` and `max`), with non-Claude lanes held on the 2026-12-20 AA v5.1 / Epoch / CAI bars until Epoch and CAI rate Claude 5.6, and owner overrides for `agy-gemini` tiers 2–4, `agy-3p` 5.6 targets, and Cursor tier 3 `claude-opus-5-6@high` (model-tiers.md §3). The `opencode-go` entries for models with a first-party lane copy those ratings; the open-weight Go models are rated on their own AA pages. Assumptions accepted as stated there: the Codex entries at `max` effort and the GPT-6.x effort sets, and Grok's effort set at launch through `GROK_CONFIG`.
+- `DEFAULT_TIERS: string[][]` is the default list; its ratings, sources and rule are `docs/research/model-tiers.md` §3. A tier is a list of `lane:model@effort` entries; index 0 is tier 1, the weakest. The default has five tiers (Claude tiers Sonnet `medium` and `high`, then Opus `medium`, `high` and `xhigh`), with non-Claude lanes held on the 2026-12-20 AA v5.1 / Epoch / CAI bars (model-tiers.md §5), and owner overrides for `agy-gemini` tiers 2–4, `agy-3p` 5.6 targets, and Cursor tier 3 `claude-opus-5-6@high` (model-tiers.md §3). The `opencode-go` entries for models with a first-party lane copy those ratings; the open-weight Go models are rated on their own AA pages. Assumptions accepted as stated there: the Codex entries at `max` effort and the GPT-6.x effort sets, and Grok's effort set at launch through `GROK_CONFIG`.
 - `parseTiers(raw: unknown): TierList` throws one of these messages (`<t>` is 1-based):
   - not an array, empty, a tier not an array, a non-string entry → `tiers must be a non-empty list of tiers, each a non-empty list of "key:model@effort" strings`
   - `tier <t> is empty`
@@ -771,7 +771,6 @@ Credit-pool checks not yet observed, run by the owner on real accounts (no agent
 - Grok 1.0.92 offers a `reasoning_effort` configOption; schmear still sets effort through `GROK_CONFIG`.
 - `usage` cannot name an entry whose effort the model lacks; it is found when it runs.
 - The tool description and the schema's tier bound refresh only when the host restarts schmear.
-- The default list is the `medium` column of model-tiers.md's ratings, so no default tier runs a model above medium effort (for example Opus@high between tiers 3 and 4); a finer default ladder needs per-effort ratings (model-tiers.md §5). Users can add such tiers in config.
 - Live verification on Linux.
 - The hands-on tray check on KDE Plasma (SNI), GNOME with AppIndicator and an XEmbed panel (XFCE): icon legibility at 22–24 px on light and dark panels, including a panel whose theme is the opposite of the app's (the icon looks heavy there), left-click toggle, context menu, placement next to the icon, Open at Login across a re-login, and Wayland focus on show.
 - AppImage, Flatpak, Snap and distro packages for the tray app (Flatpak's sandbox cannot run the host CLI). Build provenance attestations for release assets.

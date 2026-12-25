@@ -84,7 +84,7 @@ Tested against `claude` 2.1.353, `codex` 0.179.0, `grok` 1.0.116, `agy` 1.6.1, `
 
 ## Routing
 
-- **Tiers are a floor.** Tiers are an ordered list, weakest first. The default has five, referenced to Anthropic's Sonnet at `medium`, then Opus at `medium`, `high`, `xhigh` and `max`; each tier names the `lane:model@effort` entries that qualify, and the ratings and sources are in [`research/model-tiers.md`](research/model-tiers.md) §3; the list is [below](#tier-configuration). `tier` is 1 to the list's length. A task may run on a stronger tier, never a weaker one. There is no `effort` parameter: more thinking is a higher tier, unless the task pins `model@effort`. Models an account does not offer are dropped.
+- **Tiers are a floor.** Tiers are an ordered list, weakest first. The default has five, referenced to Anthropic's Sonnet at `medium` and `high`, then Opus at `medium`, `high` and `xhigh`; each tier names the `lane:model@effort` entries that qualify, and the ratings and sources are in [`research/model-tiers.md`](research/model-tiers.md) §3; the list is [below](#tier-configuration). `tier` is 1 to the list's length. A task may run on a stronger tier, never a weaker one. There is no `effort` parameter: more thinking is a higher tier, unless the task pins `model@effort`. Models an account does not offer are dropped.
 - **Pace.** Each usage window gives `(remaining - threshold) x periodHours / hoursUntilReset`, so the pool with the most unused quota per hour left leads. The pool's pace is the minimum over its period windows (weekly, 30-day).
 - **Floor.** A pool at or below 2% remaining in any window, including a 5-hour one, counts as out. A pool that cannot be read is skipped.
 - **Reserve.** The session holder, your driver's own subscription, holds back 5% of every period window by default, waived in the last 2 hours before reset; set it per agent with `reserve` (the 2% floor still holds). The driver is identified from the MCP handshake. The holder is the login your agent's CLI is signed in to (`@default`), or the labeled profile on that same email when you have one.
@@ -121,40 +121,40 @@ Edit the list from a script or app: `schmear tiers --json` (or `schmear tiers` w
     "gemini-credits:gemini-helium@high"
   ],
   [
-    "claude:opus@medium",
+    "claude:sonnet@high",
     "codex:gpt-6.1-terra@medium",
     "agy-gemini:gemini-helium@high",
-    "agy-3p:claude-sonnet-5-6@medium",
+    "agy-3p:claude-sonnet-5-6@high",
     "opencode-go:opencode-go/deepseek-v4.1-flash@high",
     "opencode-go:opencode-go/minimax-m4@medium",
     "cursor:gpt-6.1-terra[context=272k,reasoning=medium,fast=false]@medium",
-    "claude-credits:opus@medium",
+    "claude-credits:sonnet@high",
     "gemini-credits:gemini-helium@high"
   ],
   [
-    "claude:opus@high",
+    "claude:opus@medium",
     "codex:gpt-6.1-terra@max",
     "agy-gemini:gemini-helium@xhigh",
     "agy-3p:claude-opus-5-6@medium",
     "cursor:claude-opus-5-6[context=300k,reasoning_effort=high,fast=false]@high",
+    "claude-credits:opus@medium",
+    "gemini-credits:gemini-4-neon@high"
+  ],
+  [
+    "claude:opus@high",
+    "codex:gpt-6.2-sol@medium",
+    "agy-gemini:gemini-4-neon@high",
+    "agy-3p:claude-opus-5-6@high",
+    "cursor:gemini-helium[context=300k,reasoning_effort=high]@high",
     "claude-credits:opus@high",
     "gemini-credits:gemini-4-neon@high"
   ],
   [
     "claude:opus@xhigh",
-    "codex:gpt-6.2-sol@medium",
-    "agy-gemini:gemini-4-neon@high",
-    "agy-3p:claude-opus-5-6@high",
-    "cursor:gemini-helium[context=300k,reasoning_effort=high]@high",
-    "claude-credits:opus@xhigh",
-    "gemini-credits:gemini-4-neon@high"
-  ],
-  [
-    "claude:opus@max",
     "codex:gpt-6.3-astra@high",
     "agy-gemini:gemini-4-neon@xhigh",
     "cursor:gpt-6.3-astra[context=272k,reasoning=high,fast=false]@high",
-    "claude-credits:opus@max",
+    "claude-credits:opus@xhigh",
     "gemini-credits:gemini-4-neon@high"
   ]
 ]

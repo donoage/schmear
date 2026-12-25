@@ -4,6 +4,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions are 0
 
 ## [Unreleased]
 
+### Changed
+
+- Default Claude tiers are Sonnet `medium`, Sonnet `high`, Opus `medium`, Opus `high` and Opus `xhigh`. Opus `max` is out: on Artificial Analysis's Coding Agent Index it scores 59.8 against 59.7 for `xhigh`, at 3.5 times the cost. `agy-3p` tier 2 runs Sonnet 5.6 at `high`.
+
 ## [0.11.10] - 2026-12-24
 
 ### Security
