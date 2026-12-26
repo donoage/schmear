@@ -287,7 +287,7 @@ describe("delegate execution", () => {
           }),
           costUsd: 0.5,
           reply: "PINEAPPLE",
-          notes: [],
+          notes: ["permission declined (no interactive prompt): Read README.md (read)"],
         },
       ]);
 
@@ -591,6 +591,82 @@ describe("delegate execution", () => {
         assert.equal(result?.reply, "partial");
         assert.equal(result?.error, undefined);
       }
+    });
+  });
+
+  it("marks an empty end_turn reply failed with a note", async () => {
+    await withTempDir(async (dir) => {
+      for (const reply of ["", "   \n\t  "]) {
+        const adapter = makeFakeAdapter({ scriptForTask: () => ({ reply, stopReason: "end_turn" }) });
+        const [result] = await delegate({ tasks: [task(dir)] }, noAbort(), { claude: adapter });
+        assert.equal(result?.status, "failed");
+        assert.deepEqual(result?.notes, ["worker returned an empty reply"]);
+        assert.equal(result?.reply, reply);
+        assert.equal(result?.error, undefined);
+      }
+    });
+  });
+
+  it("marks a headless permission decline followed by an empty end_turn reply failed with both notes", async () => {
+    await withTempDir(async (dir) => {
+      const adapter = makeFakeAdapter({
+        scriptForTask: () => ({
+          reply: "",
+          stopReason: "end_turn",
+          permissionRequests: [
+            {
+              toolCall: { toolCallId: "tc-1", kind: "execute", title: "Run find" },
+              options: [
+                { optionId: "allow", name: "Allow", kind: "allow_once" },
+                { optionId: "reject", name: "Reject", kind: "reject_once" },
+              ],
+            },
+          ],
+        }),
+      });
+      const [result] = await delegate({ tasks: [task(dir)] }, noAbort(), { claude: adapter });
+      assert.equal(result?.status, "failed");
+      assert.deepEqual(result?.notes, [
+        "permission declined (no interactive prompt): Run find (execute)",
+        "worker returned an empty reply",
+      ]);
+      assert.equal(result?.reply, "");
+      assert.equal(result?.error, undefined);
+    });
+  });
+
+  it("sanitizes, deduplicates, and caps repeated headless permission decline notes", async () => {
+    await withTempDir(async (dir) => {
+      const adapter = makeFakeAdapter({
+        scriptForTask: () => ({
+          reply: "ok",
+          stopReason: "end_turn",
+          permissionRequests: [
+            {
+              toolCall: { toolCallId: "tc-1", kind: "execute", title: "Run\nline1\nline2" },
+              options: [{ optionId: "reject", name: "Reject", kind: "reject_once" }],
+            },
+            {
+              toolCall: { toolCallId: "tc-2", kind: "execute", title: "Run\nline1\nline2" },
+              options: [{ optionId: "reject", name: "Reject", kind: "reject_once" }],
+            },
+            ...Array.from({ length: 6 }, (_, i) => ({
+              toolCall: { toolCallId: `tc-extra-${i}`, kind: "execute" as const, title: `Cmd ${i}` },
+              options: [{ optionId: "reject", name: "Reject", kind: "reject_once" as const }],
+            })),
+          ],
+        }),
+      });
+      const [result] = await delegate({ tasks: [task(dir)] }, noAbort(), { claude: adapter });
+      assert.equal(result?.status, "done");
+      assert.deepEqual(result?.notes, [
+        "permission declined (no interactive prompt): Run line1 line2 (execute)",
+        "permission declined (no interactive prompt): Cmd 0 (execute)",
+        "permission declined (no interactive prompt): Cmd 1 (execute)",
+        "permission declined (no interactive prompt): Cmd 2 (execute)",
+        "permission declined (no interactive prompt): Cmd 3 (execute)",
+        "(+2 more permission requests declined)",
+      ]);
     });
   });
 
