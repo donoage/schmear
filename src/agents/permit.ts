@@ -20,6 +20,26 @@ function rejection(req: RequestPermissionRequest): RequestPermissionResponse {
   return option ? { outcome: { outcome: "selected", optionId: option.optionId } } : CANCELLED;
 }
 
+const MAX_NOTE_TITLE_CHARS = 120;
+const MAX_NOTE_PATHS = 3;
+
+function compactNoteText(
+  raw: string | null | undefined,
+  fallback: string,
+  max = MAX_NOTE_TITLE_CHARS,
+): string {
+  const singleLine = (raw ?? "").replace(/[\r\n]+/g, " ").trim();
+  if (!singleLine) return fallback;
+  return singleLine.length > max ? `${singleLine.slice(0, max - 1)}…` : singleLine;
+}
+
+function notePaths(paths: string[]): string {
+  if (paths.length === 0) return "";
+  const shown = paths.slice(0, MAX_NOTE_PATHS).map((p) => compactNoteText(p, p, MAX_NOTE_TITLE_CHARS));
+  const extra = paths.length - shown.length;
+  return `: ${shown.join(", ")}${extra > 0 ? ` (+${extra} more)` : ""}`;
+}
+
 export async function permit(
   req: RequestPermissionRequest,
   turn: AbortSignal,
@@ -27,12 +47,17 @@ export async function permit(
 ): Promise<RequestPermissionResponse> {
   const { kind, title } = req.toolCall;
   const paths = namedPaths(req);
+  const where = paths.length > 0 ? `: ${paths.join(", ")}` : "";
   let answer: RequestPermissionResponse;
 
   if (!ctx.ask) {
+    if (!turn.aborted) {
+      const noteTitle = compactNoteText(title, "a tool call");
+      const noteKind = compactNoteText(kind, "other", 40);
+      ctx.note(`permission declined (no interactive prompt): ${noteTitle} (${noteKind}${notePaths(paths)})`);
+    }
     answer = rejection(req);
   } else {
-    const where = paths.length > 0 ? `: ${paths.join(", ")}` : "";
     const message = `${ctx.who} asks: ${title ?? "a tool call"} (${kind ?? "other"}${where})`;
     try {
       const optionId = await ctx.ask(message, req.options, turn);

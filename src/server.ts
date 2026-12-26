@@ -97,7 +97,7 @@ function renderTasks(results: TaskResult[], cut: (s: string) => string): string 
         `## ${r.description}`,
         ...fields.flatMap(([k, v]) => (v === undefined ? [] : [`${k}: ${v}`])),
       ];
-      if (r.reply.length > 0) lines.push("", cut(r.reply));
+      if (r.reply.trim().length > 0) lines.push("", cut(r.reply));
       return lines.join("\n");
     })
     .join("\n\n");

@@ -115,13 +115,33 @@ describe("permit", () => {
     assert.deepEqual(notes, ["permission prompt failed: elicitation broke; rejected"]);
   });
 
-  it("rejects without an ask, or cancels when no reject_once is listed", async () => {
-    const { ctx } = setup();
+  it("rejects and notes without an ask, or cancels when no reject_once is listed", async () => {
+    const { ctx, notes } = setup();
     assert.deepEqual(
-      await permit(request({ kind: "execute" }, [ALLOW, REJECT]), live(), ctx),
+      await permit(request({ kind: "execute", title: "Run wc" }, [ALLOW, REJECT]), live(), ctx),
       selected("reject"),
     );
-    assert.deepEqual(await permit(request({ kind: "execute" }, [ALLOW, CANCEL]), live(), ctx), CANCELLED);
+    assert.deepEqual(
+      await permit(request({ kind: "execute", title: "Run rm" }, [ALLOW, CANCEL]), live(), ctx),
+      CANCELLED,
+    );
+    assert.deepEqual(notes, [
+      "permission declined (no interactive prompt): Run wc (execute)",
+      "permission declined (no interactive prompt): Run rm (execute)",
+    ]);
+
+    const aborted = new AbortController();
+    aborted.abort();
+    const silent = setup();
+    assert.deepEqual(
+      await permit(
+        request({ kind: "execute", title: "Run ls" }, [ALLOW, REJECT]),
+        aborted.signal,
+        silent.ctx,
+      ),
+      CANCELLED,
+    );
+    assert.deepEqual(silent.notes, []);
   });
 
   it("returns cancelled once turn is aborted, whatever ask returned or threw", async () => {

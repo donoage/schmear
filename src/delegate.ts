@@ -798,12 +798,37 @@ export async function delegate(
 
         const who = `${agentId} worker on '${description}'`;
         let overage = false;
+        const MAX_DECLINED_NOTES = 5;
+        const DECLINED_PREFIX = "permission declined (no interactive prompt):";
+        let declinedCount = 0;
+        let overflowDeclined = 0;
+        let overflowNoteIndex = -1;
+        const addPermitNote = (text: string): void => {
+          if (notes.includes(text)) return;
+          if (text.startsWith(DECLINED_PREFIX)) {
+            if (declinedCount < MAX_DECLINED_NOTES) {
+              declinedCount += 1;
+              notes.push(text);
+            } else {
+              overflowDeclined += 1;
+              const summary = `(+${overflowDeclined} more permission requests declined)`;
+              if (overflowNoteIndex === -1) {
+                overflowNoteIndex = notes.length;
+                notes.push(summary);
+              } else {
+                notes[overflowNoteIndex] = summary;
+              }
+            }
+            return;
+          }
+          notes.push(text);
+        };
         await onRun(current);
         const run = await runWorker(spec, task.cwd, task.prompt, {
           agent: agentId,
           ...(handle ? { resume: handle.sessionId } : {}),
           signal: ctx.signal,
-          permit: (req, turn) => permit(req, turn, { who, ask: ctx.ask, note: (text) => notes.push(text) }),
+          permit: (req, turn) => permit(req, turn, { who, ask: ctx.ask, note: addPermitNote }),
           onRateLimit: (rateLimit, cancel) => {
             if (
               adapter.quotaRateLimit?.(
@@ -918,6 +943,9 @@ export async function delegate(
         } else if (run.stopReason !== "end_turn") {
           result.status = "failed";
           notes.push(`worker stopped: ${run.stopReason}`);
+        } else if (run.reply.trim() === "") {
+          result.status = "failed";
+          notes.push("worker returned an empty reply");
         }
         return result;
       }
