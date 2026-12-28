@@ -84,7 +84,7 @@ Tested against `claude` 2.1.353, `codex` 0.179.0, `grok` 1.0.116, `agy` 1.6.1, `
 
 ## Routing
 
-- **Tiers are a floor.** Tiers are an ordered list, weakest first. The default has five, referenced to Anthropic's Sonnet at `medium`, then Opus at `medium`, `high`, `xhigh` and `max`; each tier names the `lane:model@effort` entries that qualify, and the ratings and sources are in [`research/model-tiers.md`](research/model-tiers.md) §3; the list is [below](#tier-configuration). `tier` is 1 to the list's length. A task may run on a stronger tier, never a weaker one. There is no `effort` parameter: more thinking is a higher tier, unless the task pins `model@effort`. Models an account does not offer are dropped.
+- **Tiers are a floor.** Tiers are an ordered list, weakest first. The default has five, referenced to Anthropic's Sonnet at `medium` and `high`, then Opus at `medium`, `high` and `xhigh`; each tier names the `lane:model@effort` entries that qualify, and the ratings and sources are in [`research/model-tiers.md`](research/model-tiers.md) §3; the list is [below](#tier-configuration). `tier` is 1 to the list's length. A task may run on a stronger tier, never a weaker one. There is no `effort` parameter: more thinking is a higher tier, unless the task pins `model@effort`. Models an account does not offer are dropped.
 - **Pace.** Each usage window gives `(remaining - threshold) x periodHours / hoursUntilReset`, so the pool with the most unused quota per hour left leads. The pool's pace is the minimum over its period windows (weekly, 30-day).
 - **Floor.** A pool at or below 2% remaining in any window, including a 5-hour one, counts as out. A pool that cannot be read is skipped.
 - **Reserve.** The session holder, your driver's own subscription, holds back 5% of every period window by default, waived in the last 2 hours before reset; set it per agent with `reserve` (the 2% floor still holds). The driver is identified from the MCP handshake. The holder is the login your agent's CLI is signed in to (`@default`), or the labeled profile on that same email when you have one.
@@ -121,40 +121,40 @@ Edit the list from a script or app: `schmear tiers --json` (or `schmear tiers` w
     "gemini-credits:gemini-helium@high"
   ],
   [
-    "claude:opus@medium",
+    "claude:sonnet@high",
     "codex:gpt-6.1-terra@medium",
     "agy-gemini:gemini-helium@high",
-    "agy-3p:claude-sonnet-5-6@medium",
+    "agy-3p:claude-sonnet-5-6@high",
     "opencode-go:opencode-go/deepseek-v4.1-flash@high",
     "opencode-go:opencode-go/minimax-m4@medium",
     "cursor:gpt-6.1-terra[context=272k,reasoning=medium,fast=false]@medium",
-    "claude-credits:opus@medium",
+    "claude-credits:sonnet@high",
     "gemini-credits:gemini-helium@high"
   ],
   [
-    "claude:opus@high",
+    "claude:opus@medium",
     "codex:gpt-6.1-terra@max",
     "agy-gemini:gemini-helium@xhigh",
     "agy-3p:claude-opus-5-6@medium",
     "cursor:claude-opus-5-6[context=300k,reasoning_effort=high,fast=false]@high",
+    "claude-credits:opus@medium",
+    "gemini-credits:gemini-4-neon@high"
+  ],
+  [
+    "claude:opus@high",
+    "codex:gpt-6.2-sol@medium",
+    "agy-gemini:gemini-4-neon@high",
+    "agy-3p:claude-opus-5-6@high",
+    "cursor:gemini-helium[context=300k,reasoning_effort=high]@high",
     "claude-credits:opus@high",
     "gemini-credits:gemini-4-neon@high"
   ],
   [
     "claude:opus@xhigh",
-    "codex:gpt-6.2-sol@medium",
-    "agy-gemini:gemini-4-neon@high",
-    "agy-3p:claude-opus-5-6@high",
-    "cursor:gemini-helium[context=300k,reasoning_effort=high]@high",
-    "claude-credits:opus@xhigh",
-    "gemini-credits:gemini-4-neon@high"
-  ],
-  [
-    "claude:opus@max",
     "codex:gpt-6.3-astra@high",
     "agy-gemini:gemini-4-neon@xhigh",
     "cursor:gpt-6.3-astra[context=272k,reasoning=high,fast=false]@high",
-    "claude-credits:opus@max",
+    "claude-credits:opus@xhigh",
     "gemini-credits:gemini-4-neon@high"
   ]
 ]
@@ -238,9 +238,9 @@ Claude Console organizations hold prepaid API credits (both monthly promotional 
 
 A Claude pool records its owner's login email (`"email"` in its `credits` entry), and schmear runs and nests the pool under whichever profile has that login, whatever the pool's name; `@default` follows `/login`, so a pool added under `default` could not otherwise keep its owner. If no profile has that email, the pool still runs under the fallback login and `usage` warns `owner <email> is not signed in to any profile; runs under <login>`. Every `schmear init` run keeps this in step: it adds the email to a pool owned by a labeled profile, warns about a pool added under `default` that has none (rename it to the owner's profile name in `credits`, or `schmear credits remove <pool>`), and sets `grantUsd` from the owner's detected plan, removing it when the plan (such as Pro) includes no API credits, logging each change.
 
-schmear reads each org's balance from `platform.claude.com/api/organizations/<org>/prepaid/credits`, and this month's spend from `…/current_spend`, through the usage cache (every 5 minutes for routing, 60 seconds for `usage`, at most 60 seconds after an error). A read that reaches the org and refuses it, with an auto-reload setting that is on or not recognized or a non-USD org, skips that pool with the vendor message. An unreadable balance (expired or missing session, 401/403, format change, an org no session lists, rate limit) does not: the pool routes on an estimate, the last successful read or else the plan's monthly grant ($100 Max 5x, $200 Max 20x), minus the spending recorded since, with the warning `balance estimated from the read of <Mon D> and spending since; <error>` (`… from the $<g> monthly grant …` before any read). Auto-reload cannot be checked while a pool is estimated, so keep it off; Anthropic's "credit balance is too low" error still stops the pool. A failed spend read only leaves the spend out.
+schmear reads each org's balance from `platform.claude.com/api/organizations/<org>/prepaid/credits`, and this month's spend from `…/current_spend`, through the usage cache (every 5 minutes for routing, 60 seconds for `usage`, at most 60 seconds after an error). A read that reaches the org and refuses it, with an auto-reload setting that is on or not recognized or a non-USD org, skips that pool with the vendor message, and keeps it off through later failed reads until a newer read accepts it. An unreadable balance (expired or missing session, 401/403, format change, an org no session lists, rate limit) does not: the pool routes on an estimate, the last successful read or else the plan's monthly grant ($100 Max 5x, $200 Max 20x), minus the spending recorded since, with the warning `balance estimated from the read of <Mon D> and spending since; <error>` (`… from the $<g> monthly grant …` before any read). Auto-reload cannot be checked while a pool is estimated, so keep it off; Anthropic's "credit balance is too low" error still stops the pool. A failed spend read only leaves the spend out.
 
-Between reads, a per-pool ledger at `~/.local/state/schmear/ledger/<pool id>.jsonl` tracks in-flight reservations and settled costs so concurrent tasks do not over-commit. When a read returns a new balance, floor or expiry, schmear appends a `balance` line; an estimate seeded from the plan's grant is one too, and the next real read replaces it. A reservation a killed process never settled is released after 30 hours. Before each task it reserves `B = min(left − floor, cap)` (floor = 2% of the live grants' total); with nothing left above the floor the pool is out. The worker stops once a turn passes `B` (one turn can overshoot `B`, which the 2% floor absorbs) and settles the SDK's reported cost (or `B` when no cost was reported, corrected at the next read). Anthropic's "credit balance is too low" error marks the pool exhausted until the next balance read; `schmear credits reset <id>` clears the mark sooner. A continued task resumes only under the login it ran under: if the pool now runs under another login, it fails with `session ran under <old login>; <pool id> now runs under <new login>, which cannot resume it. Start a new session.`
+Between reads, a per-pool ledger at `~/.local/state/schmear/ledger/<pool id>.jsonl` tracks in-flight reservations and settled costs so concurrent tasks do not over-commit. When a read returns a new balance, floor or expiry, schmear appends a `balance` line; an estimate seeded from the plan's grant is one too, and the next real read replaces it. A reservation a killed process never settled counts as spent after 30 hours, until the next `balance` line. Before each task it reserves `B = min(left − floor, cap)` (floor = 2% of the live grants' total); with nothing left above the floor the pool is out. The worker stops once a turn passes `B` (one turn can overshoot `B`, which the 2% floor absorbs) and settles the SDK's reported cost (or `B` when no cost was reported, corrected at the next read). Anthropic's "credit balance is too low" error marks the pool exhausted until the next balance read; `schmear credits reset <id>` clears the mark sooner. A continued task resumes only under the login it ran under: if the pool now runs under another login, it fails with `session ran under <old login>; <pool id> now runs under <new login>, which cannot resume it. Start a new session.`
 
 `schmear usage` nests each pool under its same-named account (or after the accounts as `<name> · API credits only · runs under <login>`) as `API credits` showing `$<left> of $<granted> left` (`$<left> left` with no live grant, followed by ` (estimated)` when no session read it) and, when dated, `expires <Mon D>`, or `$<x> expires <Mon D>` when only $x of it expires then, with a dim line below: the org name (`billing <id>` for Google), `$<g> grant + $<p> purchased` and `$<s> spent this month`, each when known. A skipped pool's reason is printed once. The `usage` tool text says `expires <timestamp>` for a credit pool's window where a subscription's says `resets`, and ends the pool's line with `| $<left> of $<granted> left`. A dated pool's pace counts only the money that expires next, so purchased credit beside a small expiring grant adds no urgency. `schmear usage --json` reports `pools[].usd`, the pool's `name`, the `login` a credit reading runs under, and `notices`: one per expired session and one per pool with $1 or more expiring within 72 hours, naming that amount, which the menu bar and tray apps post once each.
 
@@ -327,6 +327,9 @@ Run `schmear usage`, or `schmear credits status` for credit pools; every skipped
 | `Grok login token expired (run grok login)` | Log in again with the `grok` CLI. |
 | `Grok reports no usage percent`, `Grok billing period unknown` | Neither ACP billing nor grok.com gave a usable reading; Grok is skipped. |
 | `agy /usage timed out` | Antigravity answered too slowly; rerun. |
+| `budgetUsd cannot be enforced: <agent> tasks report no cost; …` | schmear measures `budgetUsd` by the cost each task reports, which only Claude and OpenCode do. Remove it from that account. |
+| `spend ledger unreadable: …` | `~/.local/state/schmear/spend/<account>.jsonl` cannot be read or has a line that is not JSON, so the account's budget is unknown and it gets no tasks. Repair or remove the file. |
+| `cursor on-demand spend could not be read, …` | Only a Cursor team member's spend can be read (macOS). Set `"allowSpend": true` on `cursor@default` to run it anyway. |
 | `log in with the <agent> CLI` | A worker was refused authentication; log in with that CLI. |
 | `skipped: credit ledger unreadable: …` | A line in `~/.local/state/schmear/ledger/<pool id>.jsonl` does not parse or has an invalid field (the message names the line and field); only that credit pool is skipped until you repair or remove it. |
 | `balance estimated from the read of <Mon D> and spending since; <error>` / `balance estimated from the $<g> monthly grant and spending since; <error>` (usage warning) | No session could read the pool's balance (the error says why, such as `no billing account recorded for this pool`), so schmear routes on the last read, or the plan's monthly grant, minus spending since. It needs no session to run; log in (`schmear credits login <claude\|google>`) for an exact balance. Auto-reload is unchecked meanwhile: keep it off. |
@@ -343,7 +346,7 @@ Run `schmear usage`, or `schmear credits status` for credit pools; every skipped
 | `<pool id> stopped after the vendor reported its credit exhausted; after you add credit, run schmear credits reset <pool id>` (usage warning) | The vendor refused the pool's last task for lack of credit, so schmear stopped spending it; it shows `$0` left. After you add credit, run `schmear credits reset <pool id>`; a new vendor balance or grant also clears it. |
 | `your custom tiers name no <key> entry, so <pool id> is never spent; add one with schmear tiers set, or run schmear tiers reset` (usage warning) | Your tier list has no `claude-credits:` or `gemini-credits:` entry, so that key's pool never gets a task. Add an entry with `schmear tiers set`, or return to the default list with `schmear tiers reset`. |
 | `No subscriptions set up. Run schmear init.` (end of piped `schmear usage`) | No agent is configured yet; run `schmear init`. |
-| `Console org <name> has auto-reload on; turn it off at platform.claude.com/settings/billing, or Anthropic charges your card past the balance` | Turn auto-reload off there; the pool spends again at the next read. |
+| `Console org <name> has auto-reload on; turn it off at platform.claude.com/settings/billing, or Anthropic charges your card past the balance` | Turn auto-reload off there; the pool spends again at the next good read. With `(read <Mon D>; the pool stays off until a newer read accepts it; <error>)` after it, schmear cannot read the org now: fix `<error>`, usually by logging in again. |
 | `Console org <name> reports an auto-reload setting schmear does not recognize, so it is skipped; …` | The Console returned an auto-reload setting schmear cannot read as off, so it counts as on. Check auto-reload is off, then update schmear or report it. |
 | `no consented <agent> account to run this pool; tick one in schmear init, or run: schmear credits remove <id>` | No account of the pool's agent is ticked, so nothing can run it. |
 | `session ran under <old login>; <pool id> now runs under <new login>, which cannot resume it. Start a new session.` | The pool's login changed since the task ran (an account was unticked or added). Start a new task. |

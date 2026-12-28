@@ -15,6 +15,9 @@ const QUOTA_RE =
 const FAIL_REPLY_RE =
   /^\s*(Upgrade your plan to continue|You(?:'ve| have) reached your (?:usage|spend) limit.*)\s*$/i;
 
+const SPEND_UNREAD =
+  'cursor on-demand spend could not be read, so a task may bill past the plan; set "allowSpend": true on cursor@default to run it anyway';
+
 /** `~/.cursor`. */
 export const cursorConfigDir = (env?: Record<string, string>): string =>
   join(env?.HOME || process.env.HOME || homedir(), ".cursor");
@@ -144,7 +147,7 @@ export async function readCursorUsage(
       windows: [{ kind: "period", remaining: 1, resetsAt: null, periodHours: 168 }],
       unmetered: true,
     };
-    return { agent: "cursor", fetchedAt, pools: [pool], warnings, source: "unmetered" };
+    return { agent: "cursor", fetchedAt, pools: [pool], warnings, source: "unmetered", spends: SPEND_UNREAD };
   } catch (err) {
     const e = err as { stdout?: string; stderr?: string };
     const line = firstLine(e.stdout ?? "") || firstLine(e.stderr ?? "") || errorMessage(err);

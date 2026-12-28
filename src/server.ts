@@ -2,7 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { isExpiredMessage } from "./console.ts";
-import { delegate, loadRouting, MAX_DESCRIPTION_CHARS, truncateReply } from "./delegate.ts";
+import { delegate, loadRouting, MAX_DESCRIPTION_CHARS } from "./delegate.ts";
 import { type HostStatus, hostStatus, hostWarnings } from "./hosts.ts";
 import type { PoolRow } from "./router.ts";
 import { DEFAULT_MAX_TASKS, readConfig, USAGE_SHOW_MS } from "./state.ts";
@@ -26,7 +26,7 @@ import {
   type UsageReading,
   type Window,
 } from "./types.ts";
-import { errorMessage, PACKAGE_VERSION } from "./util.ts";
+import { errorMessage, PACKAGE_VERSION, truncate } from "./util.ts";
 import { expiringUsd, formatDate, formatUsd } from "./view.ts";
 
 export const INSTRUCTIONS =
@@ -127,7 +127,7 @@ export function formatTaskResults(results: TaskResult[], budget = MAX_RESULT_CHA
   const cuttable = lengths.reduce((sum, n) => sum + n, 0);
   const limits = waterFill(lengths, budget - (full.length - cuttable));
   let next = 0;
-  return renderTasks(results, (s) => truncateReply(s, limits[next++] ?? 0));
+  return renderTasks(results, (s) => truncate(s, limits[next++] ?? 0));
 }
 
 /** A window's length and what is left, e.g. "7d 37% left". */

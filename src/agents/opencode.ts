@@ -97,6 +97,7 @@ export async function readOpencodeUsage(bin: string, env?: Record<string, string
 
 export const opencodeAdapter: AgentAdapter = {
   id: "opencode",
+  reportsCost: true,
 
   isClient(clientName: string): boolean {
     return clientName === "opencode";

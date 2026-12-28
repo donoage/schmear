@@ -51,9 +51,11 @@ const LedgerLineSchema = z.discriminatedUnion("kind", [
   }),
   // `schmear credits reset`: clears `exhausted` without a new base, so the settles since the base still count.
   z.object({ at: z.number(), kind: z.literal("cleared") }),
+  // A read that reached the pool and refused it, or (null) the first good read after one. Unread balances do not clear it.
+  z.object({ at: z.number(), kind: z.literal("refusal"), error: z.string().nullable() }),
 ]);
 export type LedgerLine = z.infer<typeof LedgerLineSchema>;
-type TaskKind = Exclude<LedgerLine["kind"], "balance" | "cleared">;
+type TaskKind = Exclude<LedgerLine["kind"], "balance" | "cleared" | "refusal">;
 type BalanceLine = Extract<LedgerLine, { kind: "balance" }>;
 type Balance = Exclude<VendorBalance, { error: string }>;
 
@@ -109,7 +111,8 @@ export async function readLedger(poolId: string): Promise<LedgerLine[]> {
  * ignored, so a duplicate append cannot drop the settles before it. A reserve is valid only if it fits above the
  * base's floor given the lines before it; an invalid one is void, so every process agrees without a lock.
  * `open`: the valid reservations not yet settled, held across balance lines until older than RESERVE_TTL_MS at the
- * next line's `at` (or at `now` after the last line), so the room a reserve was sized on is the room it is checked on.
+ * next line's `at` (or at `now` after the last line). An expired one counts as spent until the next balance line, since
+ * its killed run may have spent all of it. `refusal`: the newest refusal line, while its error stands.
  */
 export function replay(
   lines: LedgerLine[],
@@ -119,21 +122,18 @@ export function replay(
   left: number;
   open: Map<string, number>;
   exhausted: boolean;
+  refusal?: { at: number; error: string };
 } {
   let base: { at: number; usd: number; floorUsd: number } | undefined;
   let left = 0;
   let exhausted = false;
+  let refusal: { at: number; error: string | null } | undefined;
   const open = new Map<string, { usd: number; at: number }>();
-  const release = (at: number) => {
-    for (const [taskId, r] of open) {
-      if (r.at < at - RESERVE_TTL_MS) {
-        left += r.usd;
-        open.delete(taskId);
-      }
-    }
+  const expire = (at: number) => {
+    for (const [taskId, r] of open) if (r.at < at - RESERVE_TTL_MS) open.delete(taskId);
   };
   for (const l of lines) {
-    release(l.at);
+    expire(l.at);
     if (l.kind === "balance") {
       if (base && l.at <= base.at) continue;
       base = l;
@@ -154,16 +154,19 @@ export function replay(
       }
     } else if (l.kind === "cleared") {
       exhausted = false;
+    } else if (l.kind === "refusal") {
+      if (!refusal || l.at > refusal.at) refusal = l;
     } else {
       exhausted = true;
     }
   }
-  release(now);
+  expire(now);
   return {
     ...(base ? { base: { usd: base.usd, floorUsd: base.floorUsd } } : {}),
     left: exhausted ? 0 : left,
     open: new Map([...open].map(([taskId, r]) => [taskId, r.usd])),
     exhausted,
+    ...(refusal && refusal.error !== null ? { refusal: { at: refusal.at, error: refusal.error } } : {}),
   };
 }
 
@@ -431,7 +434,8 @@ function creditWindow(balance: Balance, left: number): { remaining: number; expi
  * The vendor balance, recorded as a `balance` line when it differs from the last one and is newer, minus what the
  * ledger holds and settled since. A balance no session could read is estimated from the newest balance line while
  * its grant is live, else from a seed of the plan's monthly `grantUsd`. A refused balance, an unreadable ledger, or an
- * unreadable balance with nothing to estimate from skips the pool.
+ * unreadable balance with nothing to estimate from skips the pool; a refusal is recorded and stands until a newer read
+ * accepts the pool, so an unread balance never spends past it.
  */
 async function balanceReading(
   id: string,
@@ -439,13 +443,33 @@ async function balanceReading(
   fetchedAt: number,
   grantUsd: number | undefined,
 ): Promise<UsageReading> {
-  if ("error" in read && read.refused) return skipped(id, read.error, fetchedAt);
   const parsed = parseCreditPool(id) as NonNullable<ReturnType<typeof parseCreditPool>>;
   let lines: LedgerLine[];
   try {
     lines = await readLedger(id);
   } catch (err) {
     return skipped(id, `credit ledger unreadable: ${errorMessage(err)}`, fetchedAt);
+  }
+  const { refusal } = replay(lines);
+  const error = "error" in read ? (read.refused ? read.error : undefined) : null;
+  if (error !== undefined && error !== (refusal?.error ?? null) && fetchedAt > (refusal?.at ?? 0)) {
+    const recorded: LedgerLine = { at: fetchedAt, kind: "refusal", error };
+    try {
+      await appendLedger(id, recorded);
+    } catch (err) {
+      return skipped(id, `credit ledger write failed: ${writeError(err)}`, fetchedAt);
+    }
+    lines.push(recorded);
+  }
+  if ("error" in read && read.refused) return skipped(id, read.error, fetchedAt);
+  const standing = replay(lines).refusal;
+  if (standing) {
+    const why = "error" in read ? `; ${read.error}` : "";
+    return skipped(
+      id,
+      `${standing.error} (read ${formatDate(standing.at)}; the pool stays off until a newer read accepts it${why})`,
+      fetchedAt,
+    );
   }
   const last = lines.findLast((l) => l.kind === "balance");
   let line: LedgerLine | undefined;
@@ -578,7 +602,7 @@ export async function readCreditPools(
 /**
  * B = min(left − floor, cap), cap = `taskCapUsd`, else a tenth of the grant (of the balance when no grant is live).
  * Appended as a reserve when > 0 and returned once the replay holds it open; a reserve voided by a line that landed
- * first is retried. B ≤ 0 (or no balance read yet) is a quota outcome. `clipped`: the pool, not the cap, set B.
+ * first is retried. B ≤ 0 (or no balance read yet, or a standing refusal) is a quota outcome. `clipped`: the pool, not the cap, set B.
  */
 export async function reserveCredit(
   poolId: string,
@@ -587,8 +611,8 @@ export async function reserveCredit(
   taskId: string,
 ): Promise<{ budget: number; clipped: boolean }> {
   for (;;) {
-    const { base, left } = replay(await readLedger(poolId));
-    if (!base) return { budget: 0, clipped: true };
+    const { base, left, refusal } = replay(await readLedger(poolId));
+    if (!base || refusal) return { budget: 0, clipped: true };
     const cap = pool.taskCapUsd ?? (grantedUsd > 0 ? grantedUsd : base.usd) / 10;
     const budget = Math.min(left - base.floorUsd, cap);
     if (budget <= 0) return { budget, clipped: true };

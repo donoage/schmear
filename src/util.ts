@@ -150,3 +150,14 @@ export function endChild(child: ChildProcess): void {
     }
   }, KILL_GRACE_MS).unref();
 }
+
+/** `text` with its middle replaced by a marker counting what was left out, when longer than `limit`. */
+export function truncate(text: string, limit: number): string {
+  if (text.length <= limit) {
+    return text;
+  }
+  const marker = (n: number): string => `[… ${n} chars omitted …]`;
+  const keep = Math.max(0, limit - marker(text.length).length);
+  const head = Math.ceil(keep / 2);
+  return `${text.slice(0, head)}${marker(text.length - keep)}${text.slice(text.length - (keep - head))}`;
+}

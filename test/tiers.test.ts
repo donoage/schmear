@@ -21,11 +21,11 @@ describe("DEFAULT_TIERS", () => {
     assert.equal(parsed.length, 5);
     assert.deepEqual(parsed[0][0], { key: "claude", model: "sonnet", effort: "medium" });
     assert.deepEqual(parsed[4], [
-      { key: "claude", model: "opus", effort: "max" },
+      { key: "claude", model: "opus", effort: "xhigh" },
       { key: "codex", model: "gpt-6.3-astra", effort: "high" },
       { key: "agy-gemini", model: "gemini-4-neon", effort: "xhigh" },
       { key: "cursor", model: "gpt-6.3-astra[context=272k,reasoning=high,fast=false]", effort: "high" },
-      { key: "claude-credits", model: "opus", effort: "max" },
+      { key: "claude-credits", model: "opus", effort: "xhigh" },
       { key: "gemini-credits", model: "gemini-4-neon", effort: "high" },
     ]);
   });

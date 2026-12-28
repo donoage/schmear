@@ -48,7 +48,7 @@ git worktree add ../wt-parse-tests -b parse-tests   # then cwd: "/abs/path/wt-pa
 
 Review and merge the result yourself, then remove the worktree.
 
-A worker runs under its own CLI's permission mode and sandbox, not yours, and can use the MCP servers its CLI loads. Only delegate in a directory you would let that agent work in. A Codex worker trusts its working directory's `.codex/config.toml`, so for a checkout you do not trust, pass `agents` as `["claude", "grok", "agy"]`.
+A worker runs under its own CLI's permission mode and sandbox, not yours, and can use the MCP servers its CLI loads. Only delegate in a directory you would let that agent work in, and never in a checkout you do not trust: workers load the repository's own agent config, and its hooks and MCP servers can run without a prompt. To limit which agents may take a task, pass `agents`, such as `["claude", "codex"]`.
 
 ## Choose the tier
 

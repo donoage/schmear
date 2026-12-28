@@ -589,6 +589,7 @@ export const budgetStopped = (run: WorkerRun): boolean =>
 export const claudeAdapter: AgentAdapter = {
   id: "claude",
   home: { env: "CLAUDE_CONFIG_DIR", login: ["auth", "login"] },
+  reportsCost: true,
 
   isClient(clientName: string): boolean {
     return clientName === "claude-code";

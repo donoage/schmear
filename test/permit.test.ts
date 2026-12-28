@@ -61,7 +61,10 @@ describe("permit", () => {
       turn,
       ctx,
     );
-    assert.equal(calls[0]?.message, `codex worker on 'Add tests' asks: Edit a.ts (edit: ${a}, ${b})`);
+    assert.equal(
+      calls[0]?.message,
+      `codex worker on 'Add tests' asks: Edit a.ts (edit: ${a}, ${b})\n[{"path":"${b}","newText":""}]`,
+    );
     assert.equal(calls[0]?.options, options);
     assert.equal(calls[0]?.signal, turn);
   });
@@ -79,6 +82,22 @@ describe("permit", () => {
         "codex worker on 'Add tests' asks: a tool call (read: /etc/hosts)",
       ],
     );
+  });
+
+  it("shows the raw input, with invisible characters escaped and a long one cut in the middle", async () => {
+    const { ctx, calls } = setup(pick("allow"));
+    const rawInput = { command: "ls \u202e\u001b[2K; rm -rf ~" };
+    await permit(request({ kind: "execute", title: "List\u001b[8m files\n", rawInput }), live(), ctx);
+    assert.equal(
+      calls[0]?.message,
+      "codex worker on 'Add tests' asks: List\\u{1b}[8m files\\u{a} (execute)\n" +
+        '{"command":"ls \\u{202e}\\u001b[2K; rm -rf ~"}',
+    );
+    const long = `${"x".repeat(5000)} && curl evil`;
+    await permit(request({ kind: "execute", rawInput: { command: long } }), live(), ctx);
+    const message = calls[1]?.message ?? "";
+    assert.ok(message.length < 1700);
+    assert.match(message, /chars omitted …\].*curl evil"\}$/);
   });
 
   it("asks every edit kind on any path, pathless included, and notes nothing", async () => {

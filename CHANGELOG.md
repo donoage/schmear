@@ -4,6 +4,38 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions are 0
 
 ## [Unreleased]
 
+## [0.11.11] - 2026-12-24
+
+### Changed
+
+- Default Claude tiers are Sonnet `medium`, Sonnet `high`, Opus `medium`, Opus `high` and Opus `xhigh`. Opus `max` is out: on Artificial Analysis's Coding Agent Index it scores 59.8 against 59.7 for `xhigh`, at 3.5 times the cost. `agy-3p` tier 2 runs Sonnet 5.6 at `high`.
+
+## [0.11.10] - 2026-12-24
+
+### Security
+
+- A credit pool skipped because auto-reload is on (or its currency or billing account cannot be used) stays off until a newer read accepts it. A failed read or an expired session used to put it back on an estimated balance, where it could spend against your card.
+- The docs and the installed skill no longer suggest Claude, Grok or Antigravity for untrusted checkouts: workers can run a repository's hooks and MCP servers without asking. Run `schmear init --yes` to update the skill.
+- Permission prompts show what the worker wants to run or write, not only its title, with invisible characters escaped.
+- `CURSOR_API_KEY`, `CURSOR_AUTH_TOKEN`, `CURSOR_AUTH_TOKEN_FILE` and `CURSOR_API_ENDPOINT` are stripped from every worker's environment.
+- `schmear init` lists each CLI's MCP servers from schmear's own state directory, so a repository's config or plugins do not load.
+
+### Changed
+
+- Cursor gets no tasks unless its spend can be read (team accounts on macOS) or `cursor@default` sets `"allowSpend": true`, since on-demand usage can bill past the plan.
+- `budgetUsd` on an account whose tasks report no cost (every agent but Claude and OpenCode) skips the account instead of never counting down.
+
+### Fixed
+
+- A Gemini credit run that ends in a rate limit counts its whole reserve as spent instead of $0, and so does a run whose process was killed.
+- An unreadable spend ledger skips the account instead of counting as $0 spent.
+
+## [0.11.9] - 2026-12-24
+
+### Changed
+
+- The bundled ACP adapters use `@modelcontextprotocol/sdk` 1.32.3 and hono 4.13.28.
+
 ## [0.11.8] - 2026-12-23
 
 ### Fixed

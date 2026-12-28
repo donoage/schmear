@@ -224,6 +224,7 @@ export interface AgentAdapter {
   readUsage(bin: string, env?: Record<string, string>): Promise<AgentReading>; // always reads (delegate.ts caches); never throws
   launch(lane: Lane, cwd: string, bin: string, env?: Record<string, string>): Promise<LaunchSpec>;
   classifyFailure(f: WorkerFailure): "quota" | "failed";
+  reportsCost?: true; // its runs report a USD cost, which `budgetUsd` is measured by
   quotaRateLimit?(rateLimit: unknown, allowSpend: boolean): boolean; // a live rate-limit notice that ends the run as quota (§10 step 6)
 }
 

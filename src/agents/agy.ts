@@ -780,12 +780,9 @@ export const agyCreditSpec = (spec: LaunchSpec, key: string, _budgetUsd: number)
 export const agyCreditExhausted = (f: WorkerFailure): boolean =>
   /Error 402\b|payment[ _]required|prepay\w* credits? (are )?depleted|spend(ing)? cap/i.test(f.message);
 
-/**
- * A rejected key or a rate limit is a request Google refused, so the pool is not drained; a rate limit after real
- * spend under-counts only until the next changed read.
- */
+/** A rejected key never spends, so the pool is not drained. A rate limit can follow real spend, so it is not matched. */
 export const agyCreditUnspent = (f: WorkerFailure): boolean =>
-  /API key not valid|API_KEY_INVALID|Error 429\b|RESOURCE_EXHAUSTED/.test(f.message);
+  /API key not valid|API_KEY_INVALID/.test(f.message);
 
 /** `readPlan` is the seam that keeps tests from spawning `agy acp`; a plan read failure only leaves `plan` unset. */
 export async function findAgy(

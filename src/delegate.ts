@@ -123,16 +123,6 @@ export function formatFailureError(message: string, stderr?: string): string {
   return `${text.slice(0, head)}…${text.slice(text.length - (MAX_ERROR_CHARS - head - 1))}`;
 }
 
-export function truncateReply(reply: string, limit: number): string {
-  if (reply.length <= limit) {
-    return reply;
-  }
-  const marker = (n: number): string => `[… ${n} chars omitted …]`;
-  const keep = Math.max(0, limit - marker(reply.length).length);
-  const head = Math.ceil(keep / 2);
-  return `${reply.slice(0, head)}${marker(reply.length - keep)}${reply.slice(reply.length - (keep - head))}`;
-}
-
 function describeTask(task: DelegateTask): string {
   if (task.description !== undefined) {
     return task.description;
@@ -462,6 +452,10 @@ export async function loadRouting(adapters: Partial<Record<AgentId, AgentAdapter
     const readAccount = async (): Promise<UsageReading> => {
       const entry = config.agents[instance];
       const now = Date.now();
+      if (entry?.budgetUsd !== undefined && !adapter.reportsCost) {
+        const error = `budgetUsd cannot be enforced: ${agent} tasks report no cost; remove budgetUsd from ${instance}`;
+        return { ...unreadable(agent, error), account, pools: [] };
+      }
       const applyBudget = async (basePools: Pool[]): Promise<Pool[]> => {
         if (entry?.budgetUsd === undefined) return basePools;
         const cycle = cycleBounds(now, entry.resetDay ?? 1);
@@ -529,7 +523,10 @@ export async function loadRouting(adapters: Partial<Record<AgentId, AgentAdapter
       if (reading.error !== undefined) return { ...reading, account, pools: basePools };
       return applyExhausted({ ...reading, account, pools: await applyBudget(basePools) });
     };
-    fresh.set(instance, await usage(usageKey(instance, adapter), readAccount, maxAgeMs));
+    // An unreadable spend ledger skips the account: its budget and spend-limit marker are unknown.
+    const readOrSkip = (): Promise<UsageReading> =>
+      readAccount().catch((err) => ({ ...unreadable(agent, errorMessage(err)), account, pools: [] }));
+    fresh.set(instance, await usage(usageKey(instance, adapter), readOrSkip, maxAgeMs));
     const ordered = instances.flatMap(({ id }) => {
       const r = fresh.get(id);
       return parseInstance(id)?.agent === agent && r ? [[id, r] as [string, UsageReading]] : [];
