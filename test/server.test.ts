@@ -296,6 +296,48 @@ describe("createServer", () => {
     });
   });
 
+  it("coerces numeric-string and named tier aliases while rejecting invalid strings", async () => {
+    await withConfig(claudeConfig, async () => {
+      await withClientServer({ claude: makeFakeAdapter(() => ({ reply: "ok" })) }, async (client) => {
+        const ok = await client.callTool({
+          name: "delegate",
+          arguments: {
+            tasks: [
+              { prompt: "p1", cwd: process.cwd(), tier: "2" },
+              { prompt: "p2", cwd: process.cwd(), tier: "low" },
+              { prompt: "p3", cwd: process.cwd(), tier: "medium" },
+              { prompt: "p4", cwd: process.cwd(), tier: "high" },
+              { prompt: "p5", cwd: process.cwd(), tier: "max" },
+            ],
+          },
+        });
+        assert.equal(ok.isError, undefined);
+        const text = (ok.content as Array<{ type: string; text: string }>)[0]?.text ?? "";
+        const sessions = [...text.matchAll(/^session: ([^.\s]+)\./gm)].map((m) =>
+          JSON.parse(Buffer.from(m[1] ?? "", "base64url").toString("utf8")),
+        );
+        assert.deepEqual(
+          sessions.map((s) => ({ tier: s.tier, model: s.model, effort: s.effort })),
+          [
+            { tier: 2, model: "sonnet", effort: "high" },
+            { tier: 1, model: "sonnet", effort: "medium" },
+            { tier: 3, model: "opus", effort: "medium" },
+            { tier: 4, model: "opus", effort: "high" },
+            { tier: 5, model: "opus", effort: "xhigh" },
+          ],
+        );
+
+        for (const bad of ["banana", "0", "99", "2.5", ""]) {
+          const res = await client.callTool({
+            name: "delegate",
+            arguments: { tasks: [{ prompt: "p", cwd: process.cwd(), tier: bad }] },
+          });
+          assert.equal(res.isError, true, `expected error for invalid tier ${JSON.stringify(bad)}`);
+        }
+      });
+    });
+  });
+
   it("bounds the tasks schema by the config's maxTasks", async () => {
     await withConfig({ ...claudeConfig, maxTasks: 2 }, async () => {
       await withClientServer({ claude: makeFakeAdapter(() => ({ reply: "ok" })) }, async (client) => {
